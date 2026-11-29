@@ -1821,3 +1821,89 @@ async fn training_load_tile_reads_the_newest_row_that_has_a_load() {
     assert!(load["seven_day_load"].is_null() && load["target_min"].is_null());
     assert!(load["vs_target"].is_null());
 }
+
+// ---- today's activities strip -----------------------------------------------------------------
+
+/// A run starting at `start` with `n` GPS records on a wavy line (none when `n` is 0).
+async fn insert_gps_run(e: &Env, c: char, start: i64, n: i64) -> String {
+    let sha = sha(c);
+    file(e, &sha, start + 1800).await;
+    e.exec(&format!(
+        "INSERT INTO activities (sha256, activity_key, ts, start_ts, local_offset_s, total_timer_s, num_sessions, sport, sport_name, sub_sport, sub_sport_name)
+         VALUES ('{sha}', 'k:{c}', {}, {start}, 3600, 1800, 1, 1, 'running', 0, 'generic')",
+        start + 1800
+    ))
+    .await;
+    e.exec(&format!(
+        "INSERT INTO activity_sessions (sha256, idx, start_ts, sport, sub_sport, elapsed_s, timer_s, distance_m, calories)
+         VALUES ('{sha}', 0, {start}, 1, 0, 1800, 1800, 5000, 400)"
+    ))
+    .await;
+    for i in 0..n {
+        let (lat, lon) = (
+            55.0 + i as f64 * 0.0002,
+            12.0 + i as f64 * 0.0004 + (i as f64 / 7.0).sin() * 0.001,
+        );
+        e.exec(&format!(
+            "INSERT INTO activity_records (sha256, idx, ts, lat, lon, hr, speed, altitude_m, distance_m)
+             VALUES ('{sha}', {i}, {}, {lat}, {lon}, 140, 2.8, 10, {})",
+            start + i,
+            i * 10
+        ))
+        .await;
+    }
+    sha
+}
+
+#[tokio::test]
+async fn today_activities_outline_window_and_limit() {
+    let (e, c) = setup().await;
+    // Today is Thu 19 Nov. Yesterday's run and an indoor one today (no GPS).
+    insert_gps_run(&e, 'a', at(18, 17, 30), 10).await;
+    insert_gps_run(&e, 'b', at(19, 7, 0), 0).await;
+    // A long GPS run today: thinned to at most 64 points.
+    insert_gps_run(&e, 'c', at(19, 8, 0), 500).await;
+    let t = e.get(&c, "/api/today").await;
+    let list = t["today_activities"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "yesterday's run is left out");
+    // Newest first.
+    assert_eq!(list[0]["activity"]["id"], sha('c'));
+    assert_eq!(list[1]["activity"]["id"], sha('b'));
+    assert!(list[1]["outline"].is_null());
+    let o = list[0]["outline"].as_array().unwrap();
+    assert!(o.len() >= 2 && o.len() <= 64, "{} points", o.len());
+    let mut spans = [(f64::MAX, f64::MIN); 2];
+    for p in o {
+        assert_eq!(p.as_array().unwrap().len(), 2);
+        for (k, s) in spans.iter_mut().enumerate() {
+            let v = p[k].as_f64().unwrap();
+            assert!((0.0..=1.0).contains(&v), "{v}");
+            *s = (s.0.min(v), s.1.max(v));
+        }
+    }
+    // The larger side spans 0..1. The track runs north-east, so y falls (north is up).
+    assert!(
+        spans.iter().any(|s| s.0 < 0.001 && s.1 > 0.999),
+        "{spans:?}"
+    );
+    assert!(o[0][1].as_f64() > o[o.len() - 1][1].as_f64());
+    // Only the shape leaves the server.
+    assert!(list[0].get("bounds").is_none());
+}
+
+#[tokio::test]
+async fn today_activities_keep_the_five_newest() {
+    let (e, c) = setup().await;
+    for (i, ch) in ['a', 'b', 'c', 'd', 'e', 'f', 'g'].into_iter().enumerate() {
+        insert_gps_run(&e, ch, at(19, 1 + i as u32, 0), 3).await;
+    }
+    let t = e.get(&c, "/api/today").await;
+    let ids: Vec<&str> = t["today_activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["activity"]["id"].as_str().unwrap())
+        .collect();
+    let want: Vec<String> = ['g', 'f', 'e', 'd', 'c'].into_iter().map(sha).collect();
+    assert_eq!(ids, want);
+}

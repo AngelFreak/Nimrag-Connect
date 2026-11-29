@@ -2,7 +2,7 @@
 //! focus" carousel (energy, last night's sleep, HRV), every "At a glance" card,
 //! and the "Yesterday" and "Last 7 days" lists. Anything without data is `null`.
 
-use super::activities::{list_items, ActivityListItem};
+use super::activities::{list_items, track_rows, ActivityListItem};
 use super::daily::{
     connect_day, day_stats, energy_block, heart_rate_block, hr_window, hrv_block, intensity_total,
     night_detail, session_last_night, stress_block, EnergyBlock, HeartRateBlock, HrWindow,
@@ -108,6 +108,94 @@ pub struct Last7Days {
     pub avg_stress: Option<f64>,
 }
 
+/// One of today's activities for the strip at the top of Today.
+#[derive(Debug, Serialize, Deserialize, TS)]
+pub struct TodayActivity {
+    pub activity: ActivityListItem,
+    /// The route as a shape only: points in 0..1 (largest side spans 0..1, the other centred,
+    /// y pointing down, north up), at most 64. Never latitude/longitude. `null` without a GPS
+    /// track (fewer than 2 points).
+    pub outline: Option<Vec<[f32; 2]>>,
+}
+
+const OUTLINE_MAX: usize = 64;
+
+/// Flatten a GPS track to a unit-square shape (no coordinates survive).
+fn outline(pts: &[(f64, f64)]) -> Option<Vec<[f32; 2]>> {
+    if pts.len() < 2 {
+        return None;
+    }
+    let mid_lat = (pts.iter().map(|p| p.0).sum::<f64>() / pts.len() as f64).to_radians();
+    let k = mid_lat.cos();
+    let flat: Vec<(f64, f64)> = pts.iter().map(|p| (p.1 * k, p.0)).collect();
+    let keep = thin_indices(&flat, OUTLINE_MAX);
+    let flat: Vec<(f64, f64)> = keep.iter().map(|&i| flat[i]).collect();
+    let min = |f: fn(&(f64, f64)) -> f64| flat.iter().map(f).fold(f64::MAX, f64::min);
+    let max = |f: fn(&(f64, f64)) -> f64| flat.iter().map(f).fold(f64::MIN, f64::max);
+    let (x0, x1, y0, y1) = (min(|p| p.0), max(|p| p.0), min(|p| p.1), max(|p| p.1));
+    let (w, h) = (x1 - x0, y1 - y0);
+    let span = w.max(h);
+    if span <= 0.0 {
+        return None;
+    }
+    let (ox, oy) = ((span - w) / 2.0, (span - h) / 2.0);
+    Some(
+        flat.iter()
+            .map(|p| {
+                [
+                    ((p.0 - x0 + ox) / span).clamp(0.0, 1.0) as f32,
+                    (1.0 - (p.1 - y0 + oy) / span).clamp(0.0, 1.0) as f32,
+                ]
+            })
+            .collect(),
+    )
+}
+
+/// At most `max` indices, always including the first and last: Douglas-Peucker with a tolerance
+/// raised until few enough points remain.
+fn thin_indices(p: &[(f64, f64)], max: usize) -> Vec<usize> {
+    if p.len() <= max {
+        return (0..p.len()).collect();
+    }
+    let mut tol = 1e-7;
+    loop {
+        let mut keep = vec![false; p.len()];
+        keep[0] = true;
+        keep[p.len() - 1] = true;
+        let mut stack = vec![(0, p.len() - 1)];
+        while let Some((a, b)) = stack.pop() {
+            let (mut far, mut dmax) = (a, 0.0);
+            for i in a + 1..b {
+                let d = seg_dist(p[i], p[a], p[b]);
+                if d > dmax {
+                    (far, dmax) = (i, d);
+                }
+            }
+            if dmax > tol {
+                keep[far] = true;
+                stack.push((a, far));
+                stack.push((far, b));
+            }
+        }
+        let idx: Vec<usize> = (0..p.len()).filter(|&i| keep[i]).collect();
+        if idx.len() <= max {
+            return idx;
+        }
+        tol *= 1.6;
+    }
+}
+
+fn seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 == 0.0 {
+        0.0
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+    };
+    ((p.0 - a.0 - t * dx).powi(2) + (p.1 - a.1 - t * dy).powi(2)).sqrt()
+}
+
 #[derive(Debug, Serialize, Deserialize, TS)]
 pub struct Today {
     pub sample: bool,
@@ -142,6 +230,8 @@ pub struct Today {
     pub weight: WeightCard,
     // Lists
     pub last_activity: Option<ActivityListItem>,
+    /// Activities that started today (local day), newest first, at most 5.
+    pub today_activities: Vec<TodayActivity>,
     pub training_this_week: WeekTraining,
     pub yesterday: YesterdaySummary,
     pub last_7_days: Last7Days,
@@ -205,6 +295,18 @@ async fn today(user: DataUser, State(state): State<AppState>) -> Res<Json<Today>
         .await?
         .into_iter()
         .next();
+    let mut today_activities = Vec::new();
+    for activity in list_items(&ctx, None, Some(day_from), Some(day_to), 5).await? {
+        let pts: Vec<(f64, f64)> = track_rows(&ctx, &activity.id)
+            .await?
+            .iter()
+            .map(|r| (r.0, r.1))
+            .collect();
+        today_activities.push(TodayActivity {
+            outline: outline(&pts),
+            activity,
+        });
+    }
     let week_from = ctx.day_bounds(super::daily::week_start(d)).0;
     let week_acts = list_items(&ctx, None, Some(week_from), Some(day_to), 200).await?;
 
@@ -280,6 +382,7 @@ async fn today(user: DataUser, State(state): State<AppState>) -> Res<Json<Today>
             },
         },
         last_activity,
+        today_activities,
         training_this_week: WeekTraining {
             sessions: week_acts.len() as u32,
             duration_s: week_acts.iter().filter_map(|a| a.duration_s).sum(),

@@ -295,6 +295,7 @@ pub fn export_types(dir: &Path) -> anyhow::Result<()> {
         prefs::SettingsResponse,
         prefs::SettingsPatch,
         today::Today,
+        today::TodayActivity,
         days::DayResponse,
         days::MovementResponse,
         days::CalendarResponse,

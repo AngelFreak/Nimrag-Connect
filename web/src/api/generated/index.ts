@@ -76,6 +76,7 @@ export type { StrengthResponse } from "./StrengthResponse";
 export type { TargetDto } from "./TargetDto";
 export type { TemporaryPassword } from "./TemporaryPassword";
 export type { Today } from "./Today";
+export type { TodayActivity } from "./TodayActivity";
 export type { TokenList } from "./TokenList";
 export type { TrackResponse } from "./TrackResponse";
 export type { TrainingResponse } from "./TrainingResponse";

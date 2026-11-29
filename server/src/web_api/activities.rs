@@ -537,6 +537,18 @@ pub struct TrackResponse {
     pub bounds: Option<Bounds>,
 }
 
+type TrackRow = (f64, f64, Option<f64>, Option<f64>, Option<f64>);
+
+/// The activity's GPS records in order: lat, lon, speed, heart rate, altitude.
+pub async fn track_rows(ctx: &Ctx, id: &str) -> Res<Vec<TrackRow>> {
+    Ok(sqlx::query_as(
+        "SELECT lat, lon, speed, hr, altitude_m FROM activity_records WHERE sha256 = ? AND lat IS NOT NULL AND lon IS NOT NULL ORDER BY idx",
+    )
+    .bind(id)
+    .fetch_all(&ctx.pool)
+    .await?)
+}
+
 async fn track(
     user: DataUser,
     State(state): State<AppState>,
@@ -544,13 +556,7 @@ async fn track(
 ) -> Res<Json<TrackResponse>> {
     let ctx = Ctx::new(&state, user.id).await?;
     row_for(&ctx, &id).await?;
-    type TrackRow = (f64, f64, Option<f64>, Option<f64>, Option<f64>);
-    let rows: Vec<TrackRow> = sqlx::query_as(
-        "SELECT lat, lon, speed, hr, altitude_m FROM activity_records WHERE sha256 = ? AND lat IS NOT NULL AND lon IS NOT NULL ORDER BY idx",
-    )
-    .bind(&id)
-    .fetch_all(&ctx.pool)
-    .await?;
+    let rows = track_rows(&ctx, &id).await?;
     let pts: Vec<(f64, f64)> = rows.iter().map(|r| (r.0, r.1)).collect();
     let bounds = (!pts.is_empty()).then(|| Bounds {
         min_lat: pts.iter().map(|p| p.0).fold(f64::MAX, f64::min),

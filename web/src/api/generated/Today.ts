@@ -12,6 +12,7 @@ import type { SleepNight } from "./SleepNight";
 import type { Spo2Card } from "./Spo2Card";
 import type { StepsCard } from "./StepsCard";
 import type { StressBlock } from "./StressBlock";
+import type { TodayActivity } from "./TodayActivity";
 import type { TrainingLoadCard } from "./TrainingLoadCard";
 import type { TrainingReadinessCard } from "./TrainingReadinessCard";
 import type { TrainingStatusCard } from "./TrainingStatusCard";
@@ -44,4 +45,8 @@ heart_rate_24h: HrWindow, stress: StressBlock, steps: StepsCard, intensity_minut
 /**
  * No data source yet: always `null`.
  */
-training_readiness: TrainingReadinessCard | null, training_load: TrainingLoadCard, respiration: RespirationCard, spo2: Spo2Card, recovery_time: RecoveryCard, vo2max: Vo2Card, weight: WeightCard, last_activity: ActivityListItem | null, training_this_week: WeekTraining, yesterday: YesterdaySummary, last_7_days: Last7Days, };
+training_readiness: TrainingReadinessCard | null, training_load: TrainingLoadCard, respiration: RespirationCard, spo2: Spo2Card, recovery_time: RecoveryCard, vo2max: Vo2Card, weight: WeightCard, last_activity: ActivityListItem | null, 
+/**
+ * Activities that started today (local day), newest first, at most 5.
+ */
+today_activities: Array<TodayActivity>, training_this_week: WeekTraining, yesterday: YesterdaySummary, last_7_days: Last7Days, };
