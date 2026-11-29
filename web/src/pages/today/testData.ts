@@ -74,6 +74,7 @@ export function makeToday(overrides: Partial<Today> = {}): Today {
     vo2max: { value: 46.2, maximal_met: 13.2, derived: true, measured_at: '2026-11-18T17:47:00+00:00', change_3m: 0.5, series_3m: [] },
     weight: { weight_kg: 77.6, measured_at: '2026-11-19T07:10:00+00:00', change_30d_kg: -0.5 },
     last_activity: null,
+    today_activities: [],
     training_this_week: { sessions: 3, duration_s: 9060 },
     yesterday: {
       date: '2026-11-18',

@@ -15,6 +15,7 @@ import { FocusCards, HomeGlanceCard, type ActivitiesState } from './homeCards';
 import { TodayFailed } from './PhoneToday';
 import { useDevices, useRecentActivities, useSleepNights, useStorage } from './queries';
 import { TimezoneNotice } from './Sections';
+import { TodayActivities } from './TodayActivities';
 
 /** Colour of a sport's round icon in the Recent activities list. */
 const SPORT_COLOR: Record<string, string> = {
@@ -395,6 +396,7 @@ export function DesktopOverview({ today, settings }: Props) {
         <div className="hgrid-page">
           <div className="hmain">
             <TimezoneNotice timezone={t.timezone} />
+            <TodayActivities today={t} />
             <InFocus
               today={t}
               settings={settings.data}

@@ -5,6 +5,7 @@ import { EditHome } from './EditHome';
 import { FocusCarousel } from './FocusCarousel';
 import { fmtLongDay, syncLine } from './format';
 import { AtAGlance, Last7DaysCard, TimezoneNotice, YesterdayCard } from './Sections';
+import { TodayActivities } from './TodayActivities';
 
 /** Height of the picture of a tile, as in today.css. */
 const TILE_VISUAL_HEIGHT = 120;
@@ -89,6 +90,7 @@ export function PhoneToday({ today, settings }: Props) {
       ) : t ? (
         <div className="page">
           <TimezoneNotice timezone={t.timezone} />
+          <TodayActivities today={t} />
           <FocusCarousel today={t} {...(settings.data ? { cards: settings.data.home_cards } : {})} />
           <AtAGlance today={t} settings={settings.data} />
           {settings.isError ? <p className="today-note">Your saved card layout could not be loaded, so the default one is shown.</p> : null}
