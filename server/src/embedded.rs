@@ -14,6 +14,8 @@
 //!   from the single-owner spike, whose only account is the migrated `admin`, is converted).
 //!   Every file put in with [`Embedded::ingest_bytes`] is owned by that user, and files a
 //!   spike-era data dir holds without an owner are claimed by it at start.
+//! * Map tiles: `<data_dir>/tiles/*.pmtiles` under `/tiles/` (the app keeps the file there),
+//!   exactly as `serve --tiles-dir` does; no such folder or file is a 404.
 //! * No Forward worker: nothing leaves the phone from here.
 //! * Edits over HTTP: GET and HEAD are served; of the other methods only the changes of
 //!   `edits::Edit` (settings, body entries, strength sets, workouts) are run, and each one that
@@ -97,7 +99,11 @@ pub fn start(data_dir: &Path, preferred_port: u16, secret: &str) -> Result<Embed
     let (state, user_id, port) = rt.block_on(async {
         let pool = db::open(&data_dir).await?;
         store::sweep_incoming(&data_dir)?;
+        // The offline map: `<data_dir>/tiles/*.pmtiles`, served like the server's `/tiles`
+        // (the app downloads the file there; a missing folder answers 404).
+        let tiles = data_dir.join("tiles");
         let state = AppState::new(pool, data_dir, api::MAX_BODY_BYTES)
+            .with_tiles_dir(Some(tiles))
             .with_insecure_cookies(true)
             .with_deferred_watch_send(true);
         outbox::recover(&state.pool).await?;

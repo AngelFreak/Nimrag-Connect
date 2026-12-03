@@ -6,6 +6,7 @@
 //! * Signed-in users only (the session cookie, either role, like the rest of the app); a device
 //!   token or no session gets 401. The map is the owner's own, there is no reason to serve it to
 //!   the open network.
+//! * The phone app asks `/api/device/tiles/<name>.pmtiles` instead (device token, same answers).
 //! * Plain file names only: `<letters, digits, - _ .>.pmtiles`, no leading dot. Anything else,
 //!   a missing directory, a missing file and anything that is not a regular file is a 404; a
 //!   path cannot leave the directory.
@@ -47,6 +48,28 @@ pub async fn tile(
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response {
+    match state.tiles_dir.as_deref() {
+        Some(dir) => serve(dir, &method, &name, &headers).await,
+        None => not_found(),
+    }
+}
+
+/// The same files for the phone app: `GET`/`HEAD /api/device/tiles/<name>.pmtiles` with the
+/// device token (`Authorization: Bearer`, a token assigned to a user), because the app's server
+/// requests carry the token and no session cookie. Everything else is as for [`tile`].
+pub async fn device_tile(
+    device: crate::api::Device,
+    State(state): State<AppState>,
+    method: Method,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if device.user_id.is_none() {
+        return plain(
+            StatusCode::FORBIDDEN,
+            "this device token is not assigned to a user",
+        );
+    }
     match state.tiles_dir.as_deref() {
         Some(dir) => serve(dir, &method, &name, &headers).await,
         None => not_found(),
