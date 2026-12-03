@@ -12,4 +12,9 @@ from: string, to: string, nights: number, avg_score: number | null, high_score: 
 /**
  * Mean time asleep of the bucket's nights.
  */
-avg_duration_s: number | null, };
+avg_duration_s: number | null, 
+/**
+ * `group=day` with a night: when the night started and ended (RFC 3339 in the user's zone,
+ * as the one-night endpoint reports them). Otherwise `null`.
+ */
+bed_at: string | null, wake_at: string | null, };

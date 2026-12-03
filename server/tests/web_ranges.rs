@@ -437,6 +437,42 @@ async fn sleep_history_by_day_keeps_gaps_visible() {
         (Some(79.3), Some(88.0), Some(70.0))
     );
     assert_eq!(s["avg_duration_s"], 28800.0);
+    // Day buckets with a night carry its start and end in the user's zone, the others nothing.
+    assert_eq!(b[0]["bed_at"], "2026-11-11T22:00:00+01:00");
+    assert_eq!(b[0]["wake_at"], "2026-11-12T06:30:00+01:00");
+    assert!(b[2]["bed_at"].is_null() && b[2]["wake_at"].is_null());
+    // Bedtimes 22:00, 23:00, 23:30, 22:00 average to about 22:37; wakes 06:30, 06:00, 07:00,
+    // 07:00 to about 06:38.
+    assert_eq!(s["avg_bedtime"], "22:37");
+    assert_eq!(s["avg_wake"], "06:38");
+}
+
+#[tokio::test]
+async fn sleep_history_averages_clock_times_around_midnight() {
+    let (e, c) = setup().await;
+    // Bed at 23:30 and 00:30 (waking 07:00 and 08:00): the average bedtime is midnight, not noon.
+    night(&e, 'a', at(16, 23, 30), 7.5, Some(80.0)).await;
+    night(&e, 'b', at(18, 0, 30), 7.5, Some(80.0)).await;
+    let h = e
+        .get(&c, "/api/sleep/history?from=2026-11-15&to=2026-11-19")
+        .await;
+    assert_eq!(h["stats"]["avg_bedtime"], "00:00");
+    assert_eq!(h["stats"]["avg_wake"], "07:30");
+    let b = h["buckets"].as_array().unwrap();
+    assert_eq!(b[2]["bed_at"], "2026-11-16T23:30:00+01:00");
+    // No nights: no averages.
+    let none = e
+        .get(&c, "/api/sleep/history?from=2026-11-01&to=2026-11-05")
+        .await;
+    assert!(none["stats"]["avg_bedtime"].is_null() && none["stats"]["avg_wake"].is_null());
+    // Week and month buckets carry no times.
+    let w = e
+        .get(
+            &c,
+            "/api/sleep/history?from=2026-11-15&to=2026-11-19&group=week",
+        )
+        .await;
+    assert!(w["buckets"][0]["bed_at"].is_null() && w["buckets"][0]["wake_at"].is_null());
 }
 
 #[tokio::test]
