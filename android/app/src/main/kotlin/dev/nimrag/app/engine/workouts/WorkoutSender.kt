@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class WorkoutSender(
     private val hub: Hub,
-    private val http: WorkoutHttp = UrlConnectionHttp(),
+    private val http: WorkoutHttp = UrlConnectionHttp(hub.reachability),
 ) {
     private val handler = hub.handler
     private val log = hub.log

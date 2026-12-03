@@ -178,6 +178,23 @@ rules) are verified.
   each sync, copies of 4 hours or more are refreshed from the server so the watch's next ask is quick.
   A file the core refuses is dropped from the phone's copy. The page shows when satellite data last
   reached the watch. Copies live in the app's private `files/gps-assist/` (up to 8 paths).
+  **Fast when offline** (`engine/logic/Reachability`, `BoundedDns`): the watch waits for this answer
+  during a sync, so without a validated network (Android's `VALIDATED`; a VPN passes when it or the
+  network under it is validated), or while a request to the server failed to connect or resolve in the
+  last 60 s, no request is made: the phone's copy answers at once (if usable), else "none". Lookup and
+  connect together get 2.5 s (the server's answer 10 s); the refresh after a sync runs on its own
+  thread and is skipped in those cases. Weather follows the same gate (connect 2.5 s, read 15 s, the
+  remembered forecast or "no forecast" at once). The log gets one line when a duty is answered without
+  trying the network, with the reason only.
+- **Offline map.** "Offline map" in the Watch tab's Data retention (On, Wi-Fi only, by default; or Off)
+  copies the server's `map.pmtiles` to `files/local-server/tiles/`, which the phone's own server serves
+  as `/tiles/map.pmtiles` (so the web's activity maps have a map offline). `OfflineMapWorker` (own
+  thread) asks `HEAD /api/device/tiles/map.pmtiles` with the device token (the real server's `/tiles`
+  needs a session cookie the app does not hold), at most once a day and when the choice is turned on;
+  a new size or `ETag` downloads to `map.pmtiles.part` (resumable with `Range` + `If-Range`, fsynced,
+  then renamed), only on an unmetered, validated network, and stops when that changes. A 404 keeps any
+  old copy ("the server has no map"). Off deletes the copy. Rules and the copy: `engine/logic/OfflineMap`
+  (tested). Needs a server with `--tiles-dir` that has `/api/device/tiles` (this version or newer).
 - **Privacy.** Notification, music and reply content only passes through memory on its way to the
   watch: never logged (log lines say what happened, not what or from whom), never stored, never
   uploaded; the types that carry it print nothing of it (`toString`/`Debug`).

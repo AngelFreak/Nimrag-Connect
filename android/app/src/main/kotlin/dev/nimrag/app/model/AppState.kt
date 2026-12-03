@@ -44,6 +44,8 @@ data class AppState(
      * shows the first and drops it on "OK" ([WatchController.dismissEditNotice]).
      */
     val editNotices: List<String> = emptyList(),
+    /** The offline map (Data retention): off, downloading, on the phone... */
+    val offlineMap: OfflineMapStatus = OfflineMapStatus(),
 )
 
 /**
@@ -263,6 +265,8 @@ data class Settings(
     val autoSyncMinutes: Int = 15,
     /** How much of the server's own history is copied onto the phone (Data retention); Off by default. */
     val historyRetention: HistoryRetention = HistoryRetention.Off,
+    /** "Offline map": copy the server's map onto the phone over Wi-Fi (Ethernet, unmetered VPN). On by default. */
+    val offlineMap: Boolean = true,
     /** Our 5050 capability mask as hex (advanced; see IMPLEMENTATION_PLAN.md 2c). */
     val capabilitiesHex: String = "",
     /** The phone features (stage 2f); changing a switch reconnects the watch once. */
@@ -325,6 +329,9 @@ interface WatchController {
 
     /** "Server history on this phone": widening copies at once, narrowing removes the copies outside the window. */
     fun setHistoryRetention(choice: HistoryRetention) {}
+
+    /** "Offline map": On (Wi-Fi only) copies the server's map to the phone; Off removes the copy. */
+    fun setOfflineMap(on: Boolean) {}
 
     /** Validated hex; takes effect on the next connection. Returns false if invalid. */
     fun setCapabilitiesHex(hex: String): Boolean

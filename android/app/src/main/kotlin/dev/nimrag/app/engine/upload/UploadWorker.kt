@@ -1,6 +1,5 @@
 package dev.nimrag.app.engine.upload
 
-import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -23,6 +22,7 @@ import dev.nimrag.app.engine.logic.HistoryPolicy
 import dev.nimrag.app.engine.logic.HistoryRecheck
 import dev.nimrag.app.engine.logic.HistoryServer
 import dev.nimrag.app.engine.logic.NetworkChangeFilter
+import dev.nimrag.app.engine.logic.Reachability
 import dev.nimrag.app.engine.logic.ServerReply
 import dev.nimrag.app.engine.logic.StatePull
 import dev.nimrag.app.engine.logic.UploadPolicy
@@ -30,6 +30,7 @@ import dev.nimrag.app.engine.store.EngineDb
 import dev.nimrag.app.engine.store.EngineLog
 import dev.nimrag.app.engine.store.FileRow
 import dev.nimrag.app.engine.store.FileStore
+import dev.nimrag.app.engine.store.NetworkProbe
 import dev.nimrag.app.model.ServerTest
 import dev.nimrag.app.model.StoredFile
 import dev.nimrag.app.model.UploadState
@@ -64,7 +65,8 @@ import java.util.concurrent.TimeUnit
  * through [store], so they are never uploaded back.
  */
 class UploadWorker(
-    context: Context,
+    private val network: NetworkProbe,
+    private val reachability: Reachability,
     private val db: EngineDb,
     private val store: FileStore,
     private val settings: EngineSettings,
@@ -82,7 +84,7 @@ class UploadWorker(
     private val history: () -> HistoryCopy? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val connectivity = network.connectivity
     private val networkFilter = NetworkChangeFilter()
     private val signal = Semaphore(0)
     private val startLock = Any()
@@ -168,11 +170,17 @@ class UploadWorker(
                 // onAvailable is followed by onCapabilitiesChanged; signal-strength noise arrives
                 // there too, so only a real change of what the rule looks at wakes the worker.
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    if (networkFilter.shouldWake(infoOf(caps))) wake()
+                    if (networkFilter.shouldWake(this@UploadWorker.network.infoOf(caps))) {
+                        reachability.networkChanged()
+                        wake()
+                    }
                 }
 
                 override fun onLost(network: Network) {
-                    if (networkFilter.shouldWake(null)) wake()
+                    if (networkFilter.shouldWake(null)) {
+                        reachability.networkChanged()
+                        wake()
+                    }
                 }
             })
         } catch (e: Exception) {
@@ -567,29 +575,22 @@ class UploadWorker(
         }
     }
 
-    private fun currentNetwork(): UploadPolicy.NetworkInfo? {
-        return try {
-            val network = connectivity.activeNetwork ?: return null
-            val caps = connectivity.getNetworkCapabilities(network) ?: return null
-            infoOf(caps)
-        } catch (_: SecurityException) {
-            null
-        }
-    }
-
-    private fun infoOf(caps: NetworkCapabilities) = UploadPolicy.NetworkInfo(
-        hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-        unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
-        vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-        validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-    )
+    private fun currentNetwork(): UploadPolicy.NetworkInfo? = network.current()
 
     /** One HTTP exchange; returns the status code. The token only ever goes into the header. */
-    private fun request(url: String, method: String, token: String?, body: File? = null): Int {
+    private fun request(url: String, method: String, token: String?, body: File? = null): Int =
+        try {
+            requestOnce(url, method, token, body)
+        } catch (e: IOException) {
+            reachability.report(e)
+            throw e
+        }
+
+    private fun requestOnce(url: String, method: String, token: String?, body: File?): Int {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
-            conn.connectTimeout = TIMEOUT_MS
+            conn.connectTimeout = CONNECT_TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
             conn.instanceFollowRedirects = false
             conn.useCaches = false
@@ -618,6 +619,7 @@ class UploadWorker(
                 }
             }
             val code = conn.responseCode
+            reachability.reportSuccess()
             // Drain so the connection ends cleanly.
             (if (code >= 400) conn.errorStream else conn.inputStream)?.use { it.readBytes() }
             return code
@@ -634,7 +636,7 @@ class UploadWorker(
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
-            conn.connectTimeout = TIMEOUT_MS
+            conn.connectTimeout = CONNECT_TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
             conn.instanceFollowRedirects = false
             conn.useCaches = false
@@ -648,11 +650,13 @@ class UploadWorker(
                 conn.outputStream.use { it.write(bytes) }
             }
             val code = conn.responseCode
+            reachability.reportSuccess()
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
             val body = if (stream == null) "" else stream.use { readLimited(it) }
                 ?: return ServerReply.noAnswer("The server's answer was too large")
             return EditPolicy.accept(code, conn.contentType, body)
         } catch (e: IOException) {
+            reachability.report(e)
             return ServerReply.noAnswer(UploadPolicy.describeIo(e))
         } catch (_: Exception) {
             return ServerReply.noAnswer(UploadPolicy.describeIo(IllegalStateException()))
@@ -669,12 +673,13 @@ class UploadWorker(
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "GET"
-            conn.connectTimeout = TIMEOUT_MS
+            conn.connectTimeout = CONNECT_TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
             conn.instanceFollowRedirects = false
             conn.useCaches = false
             conn.setRequestProperty("Authorization", "Bearer $token")
             val code = conn.responseCode
+            reachability.reportSuccess()
             if (code != 200) {
                 (if (code >= 400) conn.errorStream else conn.inputStream)?.use { it.readBytes() }
                 return HistoryPolicy.downloadFailure(code)
@@ -683,6 +688,7 @@ class UploadWorker(
                 ?: return HistoryDownload.Failed("A file of the server's history is too large")
             return HistoryDownload.Bytes(bytes)
         } catch (e: IOException) {
+            reachability.report(e)
             return HistoryDownload.Failed(UploadPolicy.describeIo(e))
         } catch (_: Exception) {
             return HistoryDownload.Failed(UploadPolicy.describeIo(IllegalStateException()))
@@ -728,6 +734,9 @@ class UploadWorker(
     private companion object {
         const val RECENT = 50
         const val TIMEOUT_MS = 30_000
+
+        /** Uploads are off the sync path, so this may be longer than a duty's 2.5 s; a dead server is known in 5 s. */
+        const val CONNECT_TIMEOUT_MS = 5_000
         const val IDLE_MS = 3_600_000L
         const val RETRY_AFTER_ERROR_MS = 60_000L
         const val MAX_ANSWER_BYTES = 16 * 1024 * 1024

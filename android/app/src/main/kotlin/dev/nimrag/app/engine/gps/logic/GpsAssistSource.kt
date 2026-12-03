@@ -1,5 +1,6 @@
 package dev.nimrag.app.engine.gps.logic
 
+import dev.nimrag.app.engine.logic.Reachability
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -25,6 +26,7 @@ class GpsAssistCache(private val dir: File) {
     fun all(): List<GpsFile> =
         dir.listFiles { f -> f.name.endsWith(".meta") }.orEmpty().mapNotNull { readNamed(it.name.removeSuffix(".meta")) }
 
+    @Synchronized
     fun write(file: GpsFile) {
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("cannot create the GPS assist folder")
         val n = name(file.path)
@@ -34,6 +36,7 @@ class GpsAssistCache(private val dir: File) {
         prune()
     }
 
+    @Synchronized
     fun forget(path: String) {
         val n = name(path)
         File(dir, "$n.meta").delete()
@@ -83,6 +86,10 @@ sealed interface GpsAnswer {
  * the server (about 10 s), else a copy under 3 days old, else nothing. The watch's own
  * `If-None-Match` is not needed here: the core compares the tag we hand back with the watch's.
  *
+ * Without a validated network, or while the server failed to connect within the last minute
+ * ([Reachability]), no request is made: the phone's copy answers at once if it is usable, else
+ * "none". [onSkipped] gets the fixed reason (for one line in the log).
+ *
  * Blocking (network and files): call off the handler thread. The token goes only to
  * [ServerConn.base], never in a URL and never to a redirect (the client does not follow any).
  */
@@ -90,6 +97,8 @@ class GpsAssistSource(
     private val cache: GpsAssistCache,
     private val http: GpsAssistHttp,
     private val nowMs: () -> Long,
+    private val reach: Reachability,
+    private val onSkipped: (String) -> Unit = {},
 ) {
     /** [conn] is null when the phone may not or cannot ask the server (not signed in, wrong network). */
     fun answer(conn: ServerConn?, path: String): GpsAnswer {
@@ -98,8 +107,13 @@ class GpsAssistSource(
         val have = cache.read(path)
         if (have != null && GpsAssistRules.isFresh(have.fetchedAtMs, now)) return data(have, Origin.PhoneCopy, now)
         if (conn != null) {
-            val fetched = fetch(conn, path, have, GpsAssistRules.REQUEST_TIMEOUT_MS)
-            if (fetched != null) return data(fetched, Origin.Server, now)
+            val skip = reach.skipReason()
+            if (skip != null) {
+                onSkipped(skip)
+            } else {
+                val fetched = fetch(conn, path, have, GpsAssistRules.REQUEST_TIMEOUT_MS)
+                if (fetched != null) return data(fetched, Origin.Server, now)
+            }
         }
         if (have != null && GpsAssistRules.isUsableOffline(have.fetchedAtMs, now)) return data(have, Origin.OldPhoneCopy, now)
         return GpsAnswer.Unavailable
@@ -112,6 +126,8 @@ class GpsAssistSource(
     fun refreshKnown(conn: ServerConn): Int {
         var n = 0
         for (file in cache.all()) {
+            // Not worth the long waits of a refresh while the network or the server is not there.
+            if (reach.skipReason() != null) break
             val now = nowMs()
             if (GpsAssistRules.isFresh(file.fetchedAtMs, now)) continue
             if (fetch(conn, file.path, file, GpsAssistRules.REFRESH_TIMEOUT_MS) != null) n += 1
@@ -125,20 +141,23 @@ class GpsAssistSource(
     private fun data(f: GpsFile, origin: Origin, now: Long) = GpsAnswer.Data(f.body, f.etag, origin, now - f.fetchedAtMs)
 
     /** The server's file (stored), the stored copy touched when the server says "not modified", else null. */
-    private fun fetch(conn: ServerConn, path: String, have: GpsFile?, timeoutMs: Int): GpsFile? {
+    private fun fetch(conn: ServerConn, path: String, have: GpsFile?, readTimeoutMs: Int): GpsFile? {
         val reply = try {
             http.get(
                 GpsAssistRules.urlFor(conn.base, path),
                 conn.token,
                 have?.etag?.takeIf { it.isNotEmpty() },
-                timeoutMs,
+                GpsAssistRules.CONNECT_TIMEOUT_MS,
+                readTimeoutMs,
                 GpsAssistRules.MAX_BYTES,
             )
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            reach.report(e)
             return null
         } catch (_: RuntimeException) {
             return null
         }
+        reach.reportSuccess()
         val now = nowMs()
         val at = GpsAssistRules.fetchedAt(now, reply.ageSeconds)
         return when {

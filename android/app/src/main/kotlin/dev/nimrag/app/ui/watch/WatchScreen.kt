@@ -28,6 +28,7 @@ import dev.nimrag.app.ui.components.BellIcon
 import dev.nimrag.app.ui.components.ConfirmDialog
 import dev.nimrag.app.ui.components.InfoIcon
 import dev.nimrag.app.ui.components.LinkIcon
+import dev.nimrag.app.ui.components.MapIcon
 import dev.nimrag.app.ui.components.ListIcon
 import dev.nimrag.app.ui.components.PageColumn
 import dev.nimrag.app.ui.components.PhoneIcon
@@ -123,6 +124,14 @@ internal fun WatchScreen(
                         icon = ListIcon,
                         trailing = RowTrailing.Chevron,
                         onClick = { onOpen(WatchPage.DataRetention) },
+                    )
+                }
+                item {
+                    SettingsRow(
+                        title = stringResource(R.string.offline_map_title),
+                        value = offlineMapLabel(state.offlineMap, settings.offlineMap),
+                        icon = MapIcon,
+                        trailing = RowTrailing.Toggle(settings.offlineMap, controller::setOfflineMap),
                     )
                 }
             }

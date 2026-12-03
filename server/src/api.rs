@@ -183,6 +183,11 @@ pub fn router(state: AppState) -> Router {
             "/tiles/{name}",
             get(crate::tiles::tile).head(crate::tiles::tile),
         );
+        // The same files for a phone: Bearer device token, no cookie (the app's own requests).
+        app = app.route(
+            "/api/device/tiles/{name}",
+            get(crate::tiles::device_tile).head(crate::tiles::device_tile),
+        );
     }
     app.route("/api/health", get(health))
         // The device upload is the only large body; a route-level limit wins over the global one.

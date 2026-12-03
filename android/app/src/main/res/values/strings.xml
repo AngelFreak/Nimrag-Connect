@@ -128,6 +128,14 @@
     <string name="history_retention_3m">Last 3 months</string>
     <string name="history_retention_12m">Last 12 months</string>
     <string name="history_retention_all">Everything</string>
+    <string name="offline_map_title">Offline map</string>
+    <string name="offline_map_off">Off</string>
+    <string name="offline_map_on">On · Wi-Fi only</string>
+    <string name="offline_map_ready">On · %1$s on this phone</string>
+    <string name="offline_map_downloading">On · downloading %1$d%%</string>
+    <string name="offline_map_wifi">On · waits for Wi-Fi</string>
+    <string name="offline_map_signin">On · waits for sign-in</string>
+    <string name="offline_map_no_map">On · the server has no map</string>
     <string name="history_retention_off_note">Nothing is copied</string>
     <string name="history_retention_all_note">All of the server\'s history</string>
     <string name="server_mobile_data">Upload on mobile data</string>

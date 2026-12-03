@@ -290,3 +290,55 @@ fn a_spike_era_data_dir_becomes_the_local_users() {
     );
     e.stop();
 }
+
+#[test]
+fn tiles_are_served_from_the_data_dirs_tiles_folder_with_ranges() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = embedded::start(dir.path(), 0, SECRET).unwrap();
+    let rt = rt();
+    let p = e.port();
+    let ok = format!("{}={SECRET}", embedded::SECRET_COOKIE);
+    let probe = |range: Option<&str>, cookie: &str| {
+        rt.block_on(async {
+            let mut r = reqwest::Client::new()
+                .get(format!("http://127.0.0.1:{p}/tiles/map.pmtiles"))
+                .header("cookie", cookie);
+            if let Some(range) = range {
+                r = r.header("range", range);
+            }
+            let resp = r.send().await.unwrap();
+            let status = resp.status().as_u16();
+            let header = |name: &str| {
+                resp.headers()
+                    .get(name)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned()
+            };
+            let (ctype, content_range) = (header("content-type"), header("content-range"));
+            (
+                status,
+                ctype,
+                content_range,
+                resp.bytes().await.unwrap().to_vec(),
+            )
+        })
+    };
+    // No tiles folder yet: a plain 404, as on the server.
+    assert_eq!(probe(Some("bytes=0-15"), &ok).0, 404);
+
+    let bytes: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::create_dir(dir.path().join("tiles")).unwrap();
+    std::fs::write(dir.path().join("tiles/map.pmtiles"), &bytes).unwrap();
+    // What the web app's `tilesAvailable` asks: 206 and not an HTML type.
+    let (s, ctype, cr, body) = probe(Some("bytes=0-15"), &ok);
+    assert_eq!(s, 206);
+    assert!(!ctype.contains("text/html"), "{ctype}");
+    assert_eq!(cr, "bytes 0-15/1000");
+    assert_eq!(body, bytes[..16]);
+    let (s, _, _, body) = probe(None, &ok);
+    assert_eq!((s, body), (200, bytes));
+    // The launch secret still guards it.
+    assert_eq!(probe(Some("bytes=0-15"), "nimrag_local=nope").0, 403);
+    e.stop();
+}

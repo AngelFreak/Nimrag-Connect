@@ -66,6 +66,21 @@ class EngineSettings(context: Context) {
         get() = prefs.getLong(HISTORY_CHECKED, 0L)
         set(value) = prefs.edit().putLong(HISTORY_CHECKED, value).apply()
 
+    /** "Offline map" (Data retention): On (Wi-Fi only) until the person turns it off. */
+    var offlineMap: Boolean
+        get() = prefs.getBoolean(OFFLINE_MAP, true)
+        set(value) = prefs.edit().putBoolean(OFFLINE_MAP, value).apply()
+
+    /** When the server was last asked about the map (unix ms); 0 = never, and when the choice is turned on. */
+    var mapCheckedAtMs: Long
+        get() = prefs.getLong(MAP_CHECKED, 0L)
+        set(value) = prefs.edit().putLong(MAP_CHECKED, value).apply()
+
+    /** The last check found no map on the server. */
+    var mapNoMap: Boolean
+        get() = prefs.getBoolean(MAP_NO_MAP, false)
+        set(value) = prefs.edit().putBoolean(MAP_NO_MAP, value).apply()
+
     var autoSyncMinutes: Int
         get() = prefs.getInt(AUTO_SYNC, DEFAULT_AUTO_SYNC_MINUTES)
         set(value) = prefs.edit().putInt(AUTO_SYNC, value).apply()
@@ -215,6 +230,7 @@ class EngineSettings(context: Context) {
         allowMobileData = allowMobileData,
         autoSyncMinutes = autoSyncMinutes,
         historyRetention = historyRetention,
+        offlineMap = offlineMap,
         capabilitiesHex = capabilitiesHex,
         phone = phoneFeatures(),
     )
@@ -228,6 +244,9 @@ class EngineSettings(context: Context) {
         const val HISTORY_RETENTION = "history_retention"
         const val HISTORY_APPLIED = "history_applied"
         const val HISTORY_CHECKED = "history_checked_at"
+        const val OFFLINE_MAP = "offline_map"
+        const val MAP_CHECKED = "offline_map_checked_at"
+        const val MAP_NO_MAP = "offline_map_no_map"
 
         /** Applies to everyone who never changed the interval (the preference is simply absent). */
         const val DEFAULT_AUTO_SYNC_MINUTES = 15

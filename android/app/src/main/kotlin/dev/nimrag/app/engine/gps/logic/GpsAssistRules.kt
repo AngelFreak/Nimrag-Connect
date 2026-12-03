@@ -16,9 +16,10 @@ class GpsReply(val status: Int, val etag: String?, val ageSeconds: Long?, val bo
 interface GpsAssistHttp {
     /**
      * `GET url` with the Bearer [token] and, when given, `If-None-Match`; no redirects. A body
-     * longer than [maxBytes] is an IO error, and so is waiting longer than [timeoutMs].
+     * longer than [maxBytes] is an IO error, and so is a connect (name lookup included) that takes
+     * longer than [connectTimeoutMs] or a wait for the answer longer than [readTimeoutMs].
      */
-    fun get(url: String, token: String, ifNoneMatch: String?, timeoutMs: Int, maxBytes: Int): GpsReply
+    fun get(url: String, token: String, ifNoneMatch: String?, connectTimeoutMs: Int, readTimeoutMs: Int, maxBytes: Int): GpsReply
 }
 
 /** The server address (already normalised, no trailing slash) and the device token: the only place GPS assist talks to. */
@@ -31,8 +32,14 @@ object GpsAssistRules {
     /** When the server cannot be reached, a copy younger than this is still better than none. */
     const val STALE_OK_MS = 3L * 24 * 3600_000L
 
-    /** How long a watch request waits for the server. */
+    /** How long a watch request waits for the server to answer once connected (the server may have to ask Garmin). */
     const val REQUEST_TIMEOUT_MS = 10_000
+
+    /**
+     * How long a request may take to reach the server (lookup and connect). The watch is waiting
+     * for its reply, so a server that is not there must be known quickly.
+     */
+    const val CONNECT_TIMEOUT_MS = 2_500
 
     /** The refresh after a sync is not in a hurry; the server may have to ask Garmin first. */
     const val REFRESH_TIMEOUT_MS = 25_000

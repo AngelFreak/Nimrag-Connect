@@ -27,6 +27,9 @@ import java.util.concurrent.Executors
  *
  * Threading: events and answers are on the engine's HandlerThread ([Hub.handler]); every network
  * and file call runs on one worker thread and posts its result back, so the BLE thread never waits.
+ * The refresh after a sync runs on a second thread. When there is no validated network, or the
+ * server did not connect within the last minute, a request is answered from the phone's copy (or
+ * "none") at once, without a request ([dev.nimrag.app.engine.logic.Reachability]).
  *
  * Privacy: the path the watch asked for (it may carry a query) is never logged; the log says what
  * happened and where the bytes came from. The host and path of a refused web request are already
@@ -39,7 +42,16 @@ class GpsAssist(
     private val handler = hub.handler
     private val log = hub.log
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "nimrag-gps").apply { isDaemon = true } }
-    private val source = GpsAssistSource(GpsAssistCache(File(hub.app.filesDir, "gps-assist")), http, System::currentTimeMillis)
+
+    /** The refresh after a sync has its own thread, so a watch request never waits behind it. */
+    private val refresher = Executors.newSingleThreadExecutor { r -> Thread(r, "nimrag-gps-refresh").apply { isDaemon = true } }
+    private val source = GpsAssistSource(
+        GpsAssistCache(File(hub.app.filesDir, "gps-assist")),
+        http,
+        System::currentTimeMillis,
+        hub.reachability,
+        onSkipped = { reason -> log.info("GPS assist: answered without trying the network ($reason)") },
+    )
 
     private var link: WatchLink? = null
 
@@ -75,7 +87,7 @@ class GpsAssist(
     /** A sync finished: bring the known files up to date while the phone has the network, so the watch's next ask is quick. */
     fun onSyncFinished() {
         if (link?.connectionDuties?.gpsAssist != true) return
-        worker.execute {
+        refresher.execute {
             try {
                 val conn = connection() ?: return@execute
                 val n = source.refreshKnown(conn)

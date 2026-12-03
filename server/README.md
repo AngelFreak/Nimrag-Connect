@@ -560,7 +560,11 @@ that is the file to put there. Without the option the route does not exist and `
 * **Signed-in users only.** The session cookie (either role, like the rest of the app) is
   required: 401 without one, and a device token does not count. (The tiles are OpenStreetMap data
   and could be public; they are not, so an open server does not serve hundreds of MB to anyone
-  who finds it. The web app's request carries the cookie, so nothing changes for it.)
+  who finds it. The web app's request carries the cookie, so nothing changes for it.) The phone
+  app holds a device token, not a session, so it reads the same files from
+  `GET`/`HEAD /api/device/tiles/<name>.pmtiles` (Bearer token of a token assigned to a user; 401
+  without one; same ranges, validators and 404s) to keep its offline map. The phone's own server
+  (`embedded.rs`) serves `<data dir>/tiles/*.pmtiles` as `/tiles/...` the same way.
 * `GET` and `HEAD`. Single ranges: `Range: bytes=a-b`, `bytes=a-` and `bytes=-n` give 206 with
   `Content-Range: bytes a-b/size`; a range that starts past the end (or `bytes=-0`, or several
   ranges at once, which are not supported) gives 416 with `Content-Range: bytes */size`; a `Range`

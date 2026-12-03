@@ -482,3 +482,55 @@ fn the_flag_and_the_environment_variable_turn_the_route_on() {
     assert_eq!(status_of(dir.to_str(), None), "HTTP/1.1 401 Unauthorized");
     assert_eq!(status_of(None, Some(&dir)), "HTTP/1.1 401 Unauthorized");
 }
+
+/// The phone app's door: `/api/device/tiles/<name>` with the Bearer device token (no cookie),
+/// same ranges; no token or a wrong one is 401.
+#[tokio::test]
+async fn the_device_token_reads_the_same_file_with_ranges() {
+    let (_root, _dir, e, _c) = setup().await;
+    let all = content();
+    let bearer = format!("Bearer {}", e.token);
+    let (s, hd, body) = send(
+        &e,
+        Method::GET,
+        "/api/device/tiles/map.pmtiles",
+        None,
+        &[("authorization", &bearer), ("range", "bytes=10-19")],
+    )
+    .await;
+    assert_eq!(s, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(h(&hd, "content-range"), "bytes 10-19/1000");
+    assert_eq!(body, all[10..=19]);
+    let (s, hd, body) = send(
+        &e,
+        Method::HEAD,
+        "/api/device/tiles/map.pmtiles",
+        None,
+        &[("authorization", &bearer)],
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(h(&hd, "content-length"), "1000");
+    assert!(!h(&hd, "etag").is_empty() && body.is_empty());
+    let (s, _, _) = send(&e, Method::GET, "/api/device/tiles/map.pmtiles", None, &[]).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _, _) = send(
+        &e,
+        Method::GET,
+        "/api/device/tiles/map.pmtiles",
+        None,
+        &[("authorization", "Bearer nope")],
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    // A missing file is the same 404 as for the session route.
+    let (s, _, _) = send(
+        &e,
+        Method::GET,
+        "/api/device/tiles/none.pmtiles",
+        None,
+        &[("authorization", &bearer)],
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

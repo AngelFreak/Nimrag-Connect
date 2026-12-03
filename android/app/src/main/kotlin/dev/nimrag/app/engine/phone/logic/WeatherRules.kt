@@ -1,6 +1,7 @@
 package dev.nimrag.app.engine.phone.logic
 
 import dev.nimrag.app.engine.auth.logic.MiniJson
+import dev.nimrag.app.engine.logic.Reachability
 import dev.nimrag.app.engine.workouts.logic.HttpReply
 import java.util.Base64
 
@@ -60,8 +61,11 @@ object WeatherRules {
     /** Most records an answer can hold (1 current, 12 hourly, 5 daily); more is not our server. */
     const val MAX_RECORDS = 32
 
-    /** A request: connect and read limits. The server itself gives Open-Meteo 10 s. */
-    const val CONNECT_TIMEOUT_MS = 8_000
+    /**
+     * A request: connect (name lookup included) and read limits. The server itself gives
+     * Open-Meteo 10 s. The watch is waiting, so a server that is not there is known in 2.5 s.
+     */
+    const val CONNECT_TIMEOUT_MS = 2_500
     const val READ_TIMEOUT_MS = 15_000
 
     /** "55.7", "-0.5", "0.0": a tenth of a degree as text, in integers so that no float error creeps in. */
@@ -122,6 +126,53 @@ class WeatherApi(private val http: WeatherHttp, private val base: String, privat
         if (reply.status != 200) return WeatherFetch.Failed(reply.status)
         val answer = WeatherRules.parseAnswer(String(reply.body, Charsets.UTF_8), nowMs) ?: return WeatherFetch.Failed(0)
         return WeatherFetch.Ok(answer)
+    }
+}
+
+/** What [WeatherSource] found: an answer to send (maybe an earlier one) or why there is none. */
+class WeatherOutcome(val answer: WeatherAnswer?, val earlier: Boolean, val failure: String?)
+
+/**
+ * Where the forecast for the watch comes from: the Nimrag server, else the remembered one for the
+ * same cell if it is young enough, else nothing. Without a validated network, or while the server
+ * did not connect within the last minute ([Reachability]), the server is not asked at all
+ * ([onSkipped] gets the fixed reason). Blocking: call off the handler thread.
+ */
+class WeatherSource(
+    private val http: WeatherHttp,
+    private val memory: WeatherMemory,
+    private val reach: Reachability,
+    private val onSkipped: (String) -> Unit = {},
+) {
+    fun forecast(base: String?, token: String?, cell: WeatherCell, hours: Int, format: Int, nowMs: Long): WeatherOutcome {
+        val why: String = if (base == null || token == null) {
+            "no server is set up on this phone"
+        } else {
+            val skip = reach.skipReason()
+            if (skip != null) {
+                onSkipped(skip)
+                WeatherRules.describeFailure(0)
+            } else {
+                try {
+                    when (val got = WeatherApi(http, base, token).forecast(cell, hours, format, nowMs)) {
+                        is WeatherFetch.Ok -> {
+                            reach.reportSuccess()
+                            memory.remember(cell, got.answer)
+                            return WeatherOutcome(got.answer, earlier = false, failure = null)
+                        }
+                        is WeatherFetch.Failed -> {
+                            if (got.status != 0) reach.reportSuccess()
+                            WeatherRules.describeFailure(got.status)
+                        }
+                    }
+                } catch (e: Exception) {
+                    reach.report(e)
+                    WeatherRules.describeFailure(0)
+                }
+            }
+        }
+        val earlier = memory.reusable(cell, nowMs)
+        return if (earlier != null) WeatherOutcome(earlier, earlier = true, failure = why) else WeatherOutcome(null, earlier = false, failure = why)
     }
 }
 

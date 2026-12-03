@@ -2,6 +2,7 @@ package dev.nimrag.app.engine.gps
 
 import dev.nimrag.app.engine.gps.logic.GpsAssistHttp
 import dev.nimrag.app.engine.gps.logic.GpsReply
+import dev.nimrag.app.engine.logic.BoundedDns
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -12,12 +13,15 @@ import java.net.URL
  * must not follow one to another host), no caches, the Bearer token in the header only.
  */
 class UrlConnectionGpsHttp : GpsAssistHttp {
-    override fun get(url: String, token: String, ifNoneMatch: String?, timeoutMs: Int, maxBytes: Int): GpsReply {
-        val conn = URL(url).openConnection() as HttpURLConnection
+    override fun get(url: String, token: String, ifNoneMatch: String?, connectTimeoutMs: Int, readTimeoutMs: Int, maxBytes: Int): GpsReply {
+        val parsed = URL(url)
+        // The name lookup is part of the connect budget (the connect timeout alone does not cover it).
+        val connectLeft = BoundedDns.connectBudget(parsed.host, connectTimeoutMs)
+        val conn = parsed.openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "GET"
-            conn.connectTimeout = timeoutMs
-            conn.readTimeout = timeoutMs
+            conn.connectTimeout = connectLeft
+            conn.readTimeout = readTimeoutMs
             conn.instanceFollowRedirects = false
             conn.useCaches = false
             conn.setRequestProperty("Authorization", "Bearer $token")
