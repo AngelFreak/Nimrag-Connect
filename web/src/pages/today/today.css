@@ -1196,6 +1196,7 @@
   display: none;
 }
 .focus__slide {
+  position: relative;
   flex: 0 0 100%;
   min-width: 0;
   scroll-snap-align: start;
@@ -1205,6 +1206,30 @@
   height: var(--focus-h, auto);
   overflow: hidden;
   gap: 14px;
+}
+/* The whole card is one link (like a tile), with a chevron in its corner so it reads as tappable. */
+.focus__hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: var(--radius-card);
+}
+.focus__hit:hover {
+  background: var(--hover);
+  opacity: 0.4;
+}
+.focus__hit:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.focus__chevron {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: inline-flex;
+  color: var(--text-2);
+  pointer-events: none;
 }
 /* No energy readings yet: every slide stretches to the tallest (after the rule above, same weight). */
 .focus__track--stretch {

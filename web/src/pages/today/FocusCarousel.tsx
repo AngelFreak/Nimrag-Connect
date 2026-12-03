@@ -1,24 +1,24 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { HomeCard, HomeCards, Today } from '../../api/generated';
 import type { ReadinessFactor } from '../../api/generated/ReadinessFactor';
 import type { ReadinessRating } from '../../api/generated/ReadinessRating';
 import type { ReadinessResponse } from '../../api/generated/ReadinessResponse';
-import { Card, Legend, Ring, SeriesChart, StatusWord, Unavailable } from '../../components';
+import { Card, Legend, NextIcon, Ring, SeriesChart, StatusWord, Unavailable } from '../../components';
 import { energyKey } from '../../lib/status';
 import { fmtMonthDay } from '../../lib/dates';
 import { fmtFixed, fmtInt, isMissing } from '../../lib/format';
 import { FACTOR_META, LEVEL_COLOR, LEVEL_NAME, RATING_COLOR as FACTOR_COLOR, factorValue, factorWord } from '../health/readiness';
 import { useReadiness } from '../health/readinessQueries';
 import { RATING_COLOR, RATING_WORD, ratingOfScore } from '../health/sleepNight';
-import { DEFAULT_HOME_CARDS } from './cards';
+import { CARD_LINK, DEFAULT_HOME_CARDS } from './cards';
 import { EnergyDayChart } from './EnergyDayChart';
 import { Glyph, type GlyphName } from './glyphs';
 import { HrvVisual, ReadinessVisual, SleepVisual } from './tileVisuals';
 import { baselineLabel, energyHeadline, fmtSeconds, fmtTime, signed, unit } from './format';
 
 /** A slide without data: its name, one sentence of why, and where to look instead. No "unavailable" lines. */
-function EmptySlide({ glyph, title, children, to, linkText }: { glyph: GlyphName; title: string; children: string; to: string; linkText: string }) {
+function EmptySlide({ glyph, title, children, linkText }: { glyph: GlyphName; title: string; children: string; linkText: string }) {
   return (
     <Card as="div" padding="lg" className="focus-empty">
       <span className="focus-empty__glyph" aria-hidden="true">
@@ -26,9 +26,8 @@ function EmptySlide({ glyph, title, children, to, linkText }: { glyph: GlyphName
       </span>
       <span className="focus-empty__title">{title}</span>
       <p className="focus-empty__text">{children}</p>
-      <Link to={to} className="focus__sub focus__link">
-        {linkText}
-      </Link>
+      {/* The card itself is the link (see FocusCarousel); this is only its words. */}
+      <span className="focus__sub focus__link">{linkText}</span>
     </Card>
   );
 }
@@ -37,7 +36,7 @@ function EnergySlide({ today }: { today: Today }) {
   const e = today.energy;
   if (isMissing(e.now) && e.series.length === 0) {
     return (
-      <EmptySlide glyph="energy" title="Energy" to="/metrics/energy" linkText="See earlier days">
+      <EmptySlide glyph="energy" title="Energy" linkText="See earlier days">
         No energy readings from the watch yet today.
       </EmptySlide>
     );
@@ -157,7 +156,7 @@ function SleepSlide({ today }: { today: Today }) {
   const tz = today.timezone;
   if (!s) {
     return (
-      <EmptySlide glyph="sleep" title="Sleep last night" to="/sleep" linkText="See your latest nights">
+      <EmptySlide glyph="sleep" title="Sleep last night" linkText="See your latest nights">
         No sleep from last night has reached Nimrag. It shows here once the watch has synced the night.
       </EmptySlide>
     );
@@ -227,7 +226,7 @@ function HrvSlide({ today }: { today: Today }) {
   const values = days.map((d) => d.value);
   if (isMissing(h.last_night_ms) && values.every((v) => v === null)) {
     return (
-      <EmptySlide glyph="hrv" title="Overnight HRV" to="/hrv" linkText="See HRV status">
+      <EmptySlide glyph="hrv" title="Overnight HRV" linkText="See HRV status">
         No overnight HRV yet. Wear the watch while you sleep and it shows here in the morning.
       </EmptySlide>
     );
@@ -272,6 +271,23 @@ function HrvSlide({ today }: { today: Today }) {
 }
 
 type SlideId = 'energy' | 'readiness' | 'sleep' | 'hrv';
+
+/** The page a slide opens: Energy where the Energy tile goes, Sleep the night it shows (the latest when none). */
+export function slideLink(id: SlideId, today: Today): string {
+  switch (id) {
+    case 'energy':
+      return CARD_LINK.energy;
+    case 'readiness':
+      return CARD_LINK.training_readiness;
+    case 'sleep':
+      return today.sleep?.date ? `/sleep/${today.sleep.date}` : CARD_LINK.sleep;
+    case 'hrv':
+      return CARD_LINK.hrv;
+  }
+}
+
+/** A press that moved this far (px) is a swipe, not a tap. */
+const TAP_SLOP = 10;
 
 /** The home card each slide belongs to, so Edit home can order and hide the slides too. */
 const SLIDE_CARD: Record<SlideId, HomeCard> = { energy: 'energy', readiness: 'training_readiness', sleep: 'sleep', hrv: 'hrv' };
@@ -335,6 +351,23 @@ export function FocusCarousel({ today, cards = DEFAULT_HOME_CARDS }: { today: To
     setActive(atEnd ? count - 1 : Math.max(0, Math.min(count - 1, Math.round(el.scrollLeft / step))));
   }, [count]);
 
+  // A horizontal drag must not open a card: remember where the press began and how far it went.
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    press.current = { x: e.clientX, y: e.clientY, moved: false };
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const p = press.current;
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) >= TAP_SLOP) p.moved = true;
+  };
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    onPointerMove(e);
+  };
+  const onLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (press.current?.moved) e.preventDefault();
+    press.current = null;
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'ArrowRight') {
@@ -383,9 +416,13 @@ export function FocusCarousel({ today, cards = DEFAULT_HOME_CARDS }: { today: To
       <h2 className="section-label">In focus</h2>
       {/* The track scrolls sideways, so it must be reachable by keyboard (arrow keys move between slides). */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
-      <div ref={track} className={ref < 0 ? 'focus__track focus__track--stretch' : 'focus__track'} data-scroll="x" style={height === undefined ? undefined : ({ '--focus-h': `${height}px` } as CSSProperties)} tabIndex={0} aria-label="In focus cards, use the left and right arrow keys" role="group" onScroll={onScroll} onKeyDown={onKeyDown}>
+      <div ref={track} className={ref < 0 ? 'focus__track focus__track--stretch' : 'focus__track'} data-scroll="x" style={height === undefined ? undefined : ({ '--focus-h': `${height}px` } as CSSProperties)} tabIndex={0} aria-label="In focus cards, use the left and right arrow keys" role="group" onScroll={onScroll} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
         {slides.map((id, i) => (
           <div key={id} className={i === ref ? 'focus__slide focus__slide--ref' : 'focus__slide'} role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${count}: ${SLIDE_NAME[id].title}`}>
+            <Link to={slideLink(id, today)} className="focus__hit" aria-label={`${SLIDE_NAME[id].title}, open details`} onClick={onLinkClick} />
+            <span className="focus__chevron" aria-hidden="true">
+              <NextIcon size={18} />
+            </span>
             {id === 'energy' ? <EnergySlide today={today} /> : id === 'readiness' && estimate ? <ReadinessSlide data={estimate} /> : id === 'sleep' ? <SleepSlide today={today} /> : <HrvSlide today={today} />}
           </div>
         ))}

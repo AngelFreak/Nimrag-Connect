@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HomeCards } from '../../api/generated';
 import { TodayPage } from '../TodayPage';
@@ -98,12 +98,19 @@ function setDesktop(on: boolean) {
   })) as typeof window.matchMedia;
 }
 
+/** Shows the address, so a test can see where a tap led. */
+function Where() {
+  const { pathname } = useLocation();
+  return <p data-testid="where">{pathname}</p>;
+}
+
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TodayPage />
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -271,6 +278,44 @@ describe('Today on a phone', () => {
 });
 
 describe('In focus carousel', () => {
+  it('opens the page of each slide when the card is tapped', async () => {
+    mockApi({ '/api/today': () => json(makeToday()), '/api/settings': () => json(makeSettings()), '/api/readiness': () => json(READINESS) });
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'In focus' });
+    const targets: [RegExp, string][] = [
+      [/^Energy, open details/, '/metrics/energy'],
+      [/^Readiness, open details/, '/training/readiness'],
+      [/^Sleep last night, open details/, '/sleep/2026-11-18'],
+      [/^Overnight HRV, open details/, '/hrv'],
+    ];
+    await within(region).findByRole('link', { name: /^Readiness, open details/ });
+    for (const [name, path] of targets) {
+      const link = within(region).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', path);
+      await userEvent.click(link);
+      expect(screen.getByTestId('where')).toHaveTextContent(path);
+      // Back to Today for the next one: the page stays mounted, so the link is still there.
+    }
+  });
+
+  it('does not open a card after a drag, but after a still press', async () => {
+    mockApi({ '/api/today': () => json(makeToday()), '/api/settings': () => json(makeSettings()) });
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'In focus' });
+    const link = within(region).getByRole('link', { name: /^Energy, open details/ });
+    fireEvent.pointerDown(link, { clientX: 200, clientY: 100 });
+    fireEvent.pointerMove(link, { clientX: 160, clientY: 102 });
+    fireEvent.pointerUp(link, { clientX: 160, clientY: 102 });
+    fireEvent.click(link);
+    expect(screen.getByTestId('where')).toHaveTextContent('/');
+    expect(screen.getByTestId('where')).not.toHaveTextContent('/metrics');
+    // A press that stays within a few pixels is a tap.
+    fireEvent.pointerDown(link, { clientX: 200, clientY: 100 });
+    fireEvent.pointerUp(link, { clientX: 203, clientY: 101 });
+    fireEvent.click(link);
+    expect(screen.getByTestId('where')).toHaveTextContent('/metrics/energy');
+  });
+
   it('has labelled dots as buttons and moves with the arrow keys', async () => {
     mockApi({ '/api/today': () => json(makeToday()), '/api/settings': () => json(makeSettings()) });
     renderPage();
@@ -335,7 +380,7 @@ describe('In focus carousel', () => {
     expect(within(slide).getByText('Deep')).toBeInTheDocument();
     // The facts, the 7-night bars and the link live on the Sleep page.
     expect(within(slide).queryByText('Last 7 nights')).not.toBeInTheDocument();
-    expect(within(slide).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(slide).getAllByRole('link')).toHaveLength(1);
   });
 
   it('shows the six factors on the Readiness slide, a missing one as No data', async () => {
@@ -379,7 +424,7 @@ describe('In focus carousel', () => {
     const slide = within(region).getByRole('group', { name: /Overnight HRV/ });
     expect(within(slide).getByRole('img', { name: 'Overnight HRV over the last 4 weeks' })).toBeInTheDocument();
     expect(within(slide).getByText('Within your range (55–70 ms)')).toBeInTheDocument();
-    expect(within(slide).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(slide).getAllByRole('link')).toHaveLength(1);
   });
 
   it('says one short line instead of "unavailable" when a night has no stages, no score and no facts', async () => {
