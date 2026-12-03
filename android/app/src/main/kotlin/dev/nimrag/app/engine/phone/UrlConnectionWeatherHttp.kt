@@ -1,5 +1,6 @@
 package dev.nimrag.app.engine.phone
 
+import dev.nimrag.app.engine.logic.BoundedDns
 import dev.nimrag.app.engine.phone.logic.WeatherHttp
 import dev.nimrag.app.engine.phone.logic.WeatherRules
 import dev.nimrag.app.engine.workouts.logic.HttpReply
@@ -11,15 +12,19 @@ import java.net.URL
 /**
  * [WeatherHttp] over `HttpURLConnection`, set up like the file upload (no redirects, no caches)
  * but with short timeouts: the watch is waiting, and the protocol client gives a started answer
- * only 30 s. The server gives Open-Meteo 10 s, so 15 s of reading covers a slow upstream.
+ * only 30 s. Lookup and connect get 2.5 s together; the server gives Open-Meteo 10 s, so 15 s of
+ * reading covers a slow upstream.
  */
 class UrlConnectionWeatherHttp : WeatherHttp {
     override fun post(url: String, token: String, json: String, maxBytes: Int): HttpReply {
         val body = json.toByteArray(Charsets.UTF_8)
-        val conn = URL(url).openConnection() as HttpURLConnection
+        val parsed = URL(url)
+        // The name lookup is part of the connect budget (the connect timeout alone does not cover it).
+        val connectLeft = BoundedDns.connectBudget(parsed.host, WeatherRules.CONNECT_TIMEOUT_MS)
+        val conn = parsed.openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
-            conn.connectTimeout = WeatherRules.CONNECT_TIMEOUT_MS
+            conn.connectTimeout = connectLeft
             conn.readTimeout = WeatherRules.READ_TIMEOUT_MS
             conn.instanceFollowRedirects = false
             conn.useCaches = false

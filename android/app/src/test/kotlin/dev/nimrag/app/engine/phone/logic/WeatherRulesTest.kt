@@ -1,5 +1,7 @@
 package dev.nimrag.app.engine.phone.logic
 
+import dev.nimrag.app.engine.logic.Reachability
+import dev.nimrag.app.engine.logic.UploadPolicy
 import dev.nimrag.app.engine.workouts.logic.HttpReply
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -201,5 +203,80 @@ class WeatherRulesTest {
         assertNotNull(memory.reusable(WeatherCell(1, 2), 3_000L))
         memory.clear()
         assertNull(memory.reusable(WeatherCell(1, 2), 3_000L))
+    }
+
+    // ---- the source: no waiting on a network or a server that is not there ----
+
+    private var network: UploadPolicy.NetworkInfo? = UploadPolicy.NetworkInfo(hasInternet = true, unmetered = true, vpn = false, validated = true)
+    private var clockMs = 1_800_000_100_000L
+    private val reach = Reachability({ clockMs }, { network })
+    private val skipped = mutableListOf<String>()
+
+    private val hanging = object : WeatherHttp {
+        var calls = 0
+
+        override fun post(url: String, token: String, json: String, maxBytes: Int): HttpReply {
+            calls += 1
+            Thread.sleep(10_000)
+            return HttpReply(200, null, ByteArray(0))
+        }
+    }
+
+    @Test
+    fun `the connect timeout is two and a half seconds`() {
+        assertEquals(2_500, WeatherRules.CONNECT_TIMEOUT_MS)
+        assertEquals(15_000, WeatherRules.READ_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `without a validated network the remembered forecast is used at once and no request is made`() {
+        val memory = WeatherMemory()
+        val earlier = WeatherAnswer(byteArrayOf(1), listOf(byteArrayOf(2)), clockMs - hour)
+        memory.remember(cell, earlier)
+        network = UploadPolicy.NetworkInfo(hasInternet = true, unmetered = true, vpn = false, validated = false)
+        val started = System.nanoTime()
+        val got = WeatherSource(hanging, memory, reach, { skipped += it }).forecast("https://s", "t", cell, 12, 1, clockMs)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 500)
+        assertEquals(0, hanging.calls)
+        assertEquals(earlier, got.answer)
+        assertTrue(got.earlier)
+        assertEquals(listOf("no validated network"), skipped)
+    }
+
+    @Test
+    fun `without a validated network and nothing remembered there is no forecast at once`() {
+        network = null
+        val started = System.nanoTime()
+        val got = WeatherSource(hanging, WeatherMemory(), reach, { skipped += it }).forecast("https://s", "t", cell, 12, 1, clockMs)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 500)
+        assertEquals(0, hanging.calls)
+        assertNull(got.answer)
+        assertEquals("the server could not be reached", got.failure)
+    }
+
+    @Test
+    fun `a server that did not connect is not asked again for a minute`() {
+        val http = FakeWeatherHttp()
+        http.fail = true
+        val source = WeatherSource(http, WeatherMemory(), reach, { skipped += it })
+        assertNull(source.forecast("https://s", "t", cell, 12, 1, clockMs).answer)
+        // "down" is only a connect failure, and the fake throws a plain IOException:
+        assertFalse(reach.serverDown())
+        reach.reportFailure()
+        assertNull(source.forecast("https://s", "t", cell, 12, 1, clockMs).answer)
+        assertEquals(listOf("server unreachable in the last minute"), skipped)
+        clockMs += 61_000
+        http.fail = false
+        http.reply = HttpReply(200, null, answerJson("\"fetched_at\":1800000000").toByteArray())
+        assertNotNull(source.forecast("https://s", "t", cell, 12, 1, clockMs).answer)
+        assertFalse(reach.serverDown())
+    }
+
+    @Test
+    fun `no server set up is said first and makes no request`() {
+        val got = WeatherSource(hanging, WeatherMemory(), reach).forecast(null, null, cell, 12, 1, clockMs)
+        assertNull(got.answer)
+        assertEquals("no server is set up on this phone", got.failure)
+        assertEquals(0, hanging.calls)
     }
 }

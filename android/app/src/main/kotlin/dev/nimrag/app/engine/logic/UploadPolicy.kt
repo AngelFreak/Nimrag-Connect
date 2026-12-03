@@ -60,14 +60,16 @@ object UploadPolicy {
 
     /**
      * What the active network looks like to the rule. [validated] (Android has checked that
-     * the Internet really answers) does not change the rule; it only takes part in telling
-     * a real change from noise, see [NetworkChangeFilter].
+     * the Internet really answers) does not change the upload rule; it takes part in telling
+     * a real change from noise, see [NetworkChangeFilter], and in [ReachabilityRules].
      */
     data class NetworkInfo(
         val hasInternet: Boolean,
         val unmetered: Boolean,
         val vpn: Boolean,
         val validated: Boolean = true,
+        /** For a VPN: a network under it has Internet and is validated (see [ReachabilityRules.networkUsable]). */
+        val underlyingValidated: Boolean = false,
     )
 
     const val MAX_TOKEN_LENGTH = 512

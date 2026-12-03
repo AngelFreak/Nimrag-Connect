@@ -1,5 +1,6 @@
 package dev.nimrag.app.engine.workouts
 
+import dev.nimrag.app.engine.logic.Reachability
 import dev.nimrag.app.engine.workouts.logic.HttpReply
 import dev.nimrag.app.engine.workouts.logic.WorkoutHttp
 import java.io.ByteArrayOutputStream
@@ -9,7 +10,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** [WorkoutHttp] over `HttpURLConnection`, as the file upload does it: no redirects, no caches, 30 s timeouts. */
-class UrlConnectionHttp : WorkoutHttp {
+class UrlConnectionHttp(private val reach: Reachability? = null) : WorkoutHttp {
     override fun get(url: String, token: String, maxBytes: Int): HttpReply = exchange(url, "GET", token, null, maxBytes)
 
     override fun post(url: String, token: String, json: String): HttpReply =
@@ -19,7 +20,7 @@ class UrlConnectionHttp : WorkoutHttp {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
-            conn.connectTimeout = TIMEOUT_MS
+            conn.connectTimeout = CONNECT_TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
             conn.instanceFollowRedirects = false
             conn.useCaches = false
@@ -31,9 +32,13 @@ class UrlConnectionHttp : WorkoutHttp {
                 conn.outputStream.use { it.write(body) }
             }
             val code = conn.responseCode
+            reach?.reportSuccess()
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
             val bytes = stream?.use { readLimited(it, maxBytes) } ?: ByteArray(0)
             return HttpReply(code, conn.getHeaderField(REVISION_HEADER), bytes)
+        } catch (e: IOException) {
+            reach?.report(e)
+            throw e
         } finally {
             conn.disconnect()
         }
@@ -53,6 +58,7 @@ class UrlConnectionHttp : WorkoutHttp {
 
     private companion object {
         const val TIMEOUT_MS = 30_000
+        const val CONNECT_TIMEOUT_MS = 5_000
         const val MAX_REPLY = 64 * 1024
         const val REVISION_HEADER = "X-Nimrag-Revision"
     }

@@ -1,5 +1,7 @@
 package dev.nimrag.app.engine.gps.logic
 
+import dev.nimrag.app.engine.logic.Reachability
+import dev.nimrag.app.engine.logic.UploadPolicy
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -11,14 +13,14 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.IOException
 
-private class Call(val url: String, val token: String, val ifNoneMatch: String?, val timeoutMs: Int)
+private class Call(val url: String, val token: String, val ifNoneMatch: String?, val connectMs: Int, val timeoutMs: Int)
 
 private class FakeServer : GpsAssistHttp {
     val calls = mutableListOf<Call>()
     var reply: () -> GpsReply = { GpsReply(200, "\"t1\"", 0, "tar-bytes".toByteArray()) }
 
-    override fun get(url: String, token: String, ifNoneMatch: String?, timeoutMs: Int, maxBytes: Int): GpsReply {
-        calls += Call(url, token, ifNoneMatch, timeoutMs)
+    override fun get(url: String, token: String, ifNoneMatch: String?, connectTimeoutMs: Int, readTimeoutMs: Int, maxBytes: Int): GpsReply {
+        calls += Call(url, token, ifNoneMatch, connectTimeoutMs, readTimeoutMs)
         return reply()
     }
 }
@@ -35,7 +37,11 @@ class GpsAssistSourceTest {
 
     private fun cache() = GpsAssistCache(File(dir, "gps-assist"))
 
-    private fun source() = GpsAssistSource(cache(), http, { now })
+    private var network: UploadPolicy.NetworkInfo? = UploadPolicy.NetworkInfo(hasInternet = true, unmetered = true, vpn = false, validated = true)
+    private val reach = Reachability({ now }, { network })
+    private val skipped = mutableListOf<String>()
+
+    private fun source() = GpsAssistSource(cache(), http, { now }, reach, { skipped += it })
 
     private fun data(a: GpsAnswer) = a as GpsAnswer.Data
 
@@ -50,6 +56,7 @@ class GpsAssistSourceTest {
         assertEquals("secret-token", c.token)
         assertNull(c.ifNoneMatch)
         assertEquals(10_000, c.timeoutMs)
+        assertEquals(2_500, c.connectMs)
         assertFalse(c.url.contains("secret-token"))
     }
 
@@ -190,5 +197,94 @@ class GpsAssistSourceTest {
         assertNull(cache().read(path))
         http.calls.clear()
         assertEquals(Origin.Server, data(source().answer(conn, path)).origin)
+    }
+
+    // ---- offline: answer at once, never wait on the network ----
+
+    /** An http that would hang: any call is a test failure (and, in real life, ten seconds lost). */
+    private val hanging = object : GpsAssistHttp {
+        var calls = 0
+
+        override fun get(url: String, token: String, ifNoneMatch: String?, connectTimeoutMs: Int, readTimeoutMs: Int, maxBytes: Int): GpsReply {
+            calls += 1
+            Thread.sleep(10_000)
+            return GpsReply(200, null, null, ByteArray(0))
+        }
+    }
+
+    @Test
+    fun `without a validated network the phone's copy answers at once and no request is made`() {
+        source().answer(conn, path) // a copy is stored
+        now += 5 * h // older than four hours: the server would be asked
+        network = UploadPolicy.NetworkInfo(hasInternet = true, unmetered = true, vpn = false, validated = false)
+        val offline = GpsAssistSource(cache(), hanging, { now }, reach, { skipped += it })
+        val started = System.nanoTime()
+        val a = data(offline.answer(conn, path))
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 500)
+        assertEquals(Origin.OldPhoneCopy, a.origin)
+        assertEquals(0, hanging.calls)
+        assertEquals(listOf("no validated network"), skipped)
+    }
+
+    @Test
+    fun `without a validated network and no usable copy the answer is none at once`() {
+        network = null
+        val offline = GpsAssistSource(cache(), hanging, { now }, reach, { skipped += it })
+        val started = System.nanoTime()
+        assertEquals(GpsAnswer.Unavailable, offline.answer(conn, path))
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 500)
+        assertEquals(0, hanging.calls)
+        assertEquals(listOf("no validated network"), skipped)
+    }
+
+    @Test
+    fun `a copy older than three days is not used offline either`() {
+        source().answer(conn, path)
+        now += 4 * 24 * h
+        network = null
+        assertEquals(GpsAnswer.Unavailable, source().answer(conn, path))
+    }
+
+    @Test
+    fun `a server that failed to connect is not asked again for a minute`() {
+        http.reply = { throw java.net.ConnectException("refused") }
+        assertEquals(GpsAnswer.Unavailable, source().answer(conn, path))
+        assertEquals(1, http.calls.size)
+        assertTrue(reach.serverDown())
+        // Within the minute: no request, answered at once.
+        now += 30_000
+        assertEquals(GpsAnswer.Unavailable, source().answer(conn, path))
+        assertEquals(1, http.calls.size)
+        assertEquals(listOf("server unreachable in the last minute"), skipped)
+        // After the minute it tries again, and a success clears the failure.
+        now += 31_000
+        http.reply = { GpsReply(200, "\"t1\"", 0, "tar-bytes".toByteArray()) }
+        assertEquals(Origin.Server, data(source().answer(conn, path)).origin)
+        assertEquals(2, http.calls.size)
+        assertFalse(reach.serverDown())
+    }
+
+    @Test
+    fun `a slow answer or an HTTP error is not a server that is down`() {
+        http.reply = { throw java.net.SocketTimeoutException("Read timed out") }
+        source().answer(conn, path)
+        assertFalse(reach.serverDown())
+        http.reply = { GpsReply(503, null, null, ByteArray(0)) }
+        source().answer(conn, path)
+        assertFalse(reach.serverDown())
+    }
+
+    @Test
+    fun `the refresh after a sync does nothing while the server is down or the network is not validated`() {
+        source().answer(conn, path)
+        now += 5 * h
+        network = null
+        val before = http.calls.size
+        assertEquals(0, source().refreshKnown(conn))
+        assertEquals(before, http.calls.size)
+        network = UploadPolicy.NetworkInfo(hasInternet = true, unmetered = true, vpn = false, validated = true)
+        http.reply = { throw java.net.UnknownHostException("no dns") }
+        assertEquals(0, source().refreshKnown(conn))
+        assertTrue(reach.serverDown())
     }
 }

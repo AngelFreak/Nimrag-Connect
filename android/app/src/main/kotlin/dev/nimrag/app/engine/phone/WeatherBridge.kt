@@ -4,13 +4,12 @@ import dev.nimrag.app.engine.Hub
 import dev.nimrag.app.engine.ble.WatchLink
 import dev.nimrag.app.engine.logic.UploadPolicy
 import dev.nimrag.app.engine.phone.logic.DutyMask
-import dev.nimrag.app.engine.phone.logic.WeatherAnswer
-import dev.nimrag.app.engine.phone.logic.WeatherApi
+import dev.nimrag.app.engine.phone.logic.WeatherOutcome
 import dev.nimrag.app.engine.phone.logic.WeatherCell
-import dev.nimrag.app.engine.phone.logic.WeatherFetch
 import dev.nimrag.app.engine.phone.logic.WeatherHttp
 import dev.nimrag.app.engine.phone.logic.WeatherMemory
 import dev.nimrag.app.engine.phone.logic.WeatherRules
+import dev.nimrag.app.engine.phone.logic.WeatherSource
 import dev.nimrag.app.model.WeatherLast
 import dev.nimrag.app.model.WeatherStatus
 import uniffi.nimrag_ffi.Event
@@ -41,7 +40,10 @@ import java.util.concurrent.Executors
  * (fixed phrases), never where.
  *
  * The same network rule as the file upload is NOT applied: a request is a few hundred bytes out
- * and a few kilobytes back, and weather is mostly wanted when the phone is out and about.
+ * and a few kilobytes back, and weather is mostly wanted when the phone is out and about. But a
+ * network that is not validated, or a server that did not connect within the last minute, is not
+ * tried at all ([WeatherSource]): the watch waits for the answer, so the remembered forecast (or
+ * "no forecast") comes at once.
  */
 class WeatherBridge(
     private val hub: Hub,
@@ -52,6 +54,12 @@ class WeatherBridge(
     private val log = hub.log
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "nimrag-weather").apply { isDaemon = true } }
     private val memory = WeatherMemory()
+    private val source = WeatherSource(
+        http,
+        memory,
+        hub.reachability,
+        onSkipped = { reason -> log.info("Weather: answered without trying the network ($reason)") },
+    )
 
     private var link: WatchLink? = null
 
@@ -63,9 +71,6 @@ class WeatherBridge(
 
     /** Handler thread: the answer on its way to the watch is an earlier one. */
     private var sendingEarlier = false
-
-    /** What the worker found: an answer to send (maybe an earlier one) or why there is none. */
-    private class Outcome(val answer: WeatherAnswer?, val earlier: Boolean, val failure: String?)
 
     fun attach(link: WatchLink) {
         this.link = link
@@ -115,44 +120,23 @@ class WeatherBridge(
         val where = WeatherCell(cell.latTenths.toInt(), cell.lonTenths.toInt())
         worker.execute {
             val outcome = try {
-                fetch(where, hours, format)
+                source.forecast(
+                    UploadPolicy.normalizeServerUrl(hub.settings.serverUrl),
+                    hub.settings.token,
+                    where,
+                    hours,
+                    format,
+                    clock(),
+                )
             } catch (_: Exception) {
-                Outcome(null, false, WeatherRules.describeFailure(0))
+                WeatherOutcome(null, false, WeatherRules.describeFailure(0))
             }
             handler.post { deliver(mine, outcome) }
         }
     }
 
-    /** Worker thread. */
-    private fun fetch(cell: WeatherCell, hours: Int, format: Int): Outcome {
-        val base = UploadPolicy.normalizeServerUrl(hub.settings.serverUrl)
-        val token = hub.settings.token
-        val now = clock()
-        val why: String = if (base == null || token == null) {
-            "no server is set up on this phone"
-        } else {
-            try {
-                when (val got = WeatherApi(http, base, token).forecast(cell, hours, format, now)) {
-                    is WeatherFetch.Ok -> {
-                        memory.remember(cell, got.answer)
-                        return Outcome(got.answer, earlier = false, failure = null)
-                    }
-                    is WeatherFetch.Failed -> WeatherRules.describeFailure(got.status)
-                }
-            } catch (_: Exception) {
-                WeatherRules.describeFailure(0)
-            }
-        }
-        val earlier = memory.reusable(cell, now)
-        return if (earlier != null) {
-            Outcome(earlier, earlier = true, failure = why)
-        } else {
-            Outcome(null, earlier = false, failure = why)
-        }
-    }
-
     /** Handler thread: the worker is done. */
-    private fun deliver(mine: Int, outcome: Outcome) {
+    private fun deliver(mine: Int, outcome: WeatherOutcome) {
         if (mine != epoch) return
         val link = link
         val answer = outcome.answer
