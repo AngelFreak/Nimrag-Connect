@@ -29,7 +29,9 @@ import dev.nimrag.app.engine.store.FileStore
 import dev.nimrag.app.engine.store.NetworkProbe
 import dev.nimrag.app.engine.store.TestInbox
 import dev.nimrag.app.engine.upload.EditWatcher
+import dev.nimrag.app.engine.upload.OfflineMapWorker
 import dev.nimrag.app.engine.upload.UploadWorker
+import dev.nimrag.app.engine.upload.UrlConnectionMapHttp
 import dev.nimrag.app.engine.workouts.WorkoutSender
 import dev.nimrag.app.model.AppState
 import dev.nimrag.app.model.GarminConnect
@@ -80,6 +82,22 @@ class Hub(val app: Application) {
         onEditNotices = { notices -> update { it.copy(editNotices = it.editNotices + notices) } },
     )
 
+    /**
+     * The offline map: the server's map copied to `<local server data>/tiles` (served by the phone's
+     * own server), Wi-Fi only. Woken by a new sign-in and by [WatchEngine.setOfflineMap].
+     */
+    val offlineMap: OfflineMapWorker = UrlConnectionMapHttp(reachability).let { mapHttp ->
+        OfflineMapWorker(
+            network = network,
+            settings = settings,
+            log = log,
+            dir = File(app.filesDir, "local-server/tiles"),
+            http = mapHttp,
+            abort = mapHttp::abort,
+            onStatus = { status -> update { it.copy(offlineMap = status) } },
+        )
+    }
+
     /** Testing without a watch (debuggable builds): files dropped in `files/test-inbox/` count as a sync. */
     val testInbox = TestInbox(
         filesDir = app.filesDir,
@@ -109,6 +127,7 @@ class Hub(val app: Application) {
         onUploadCredentialsChanged = {
             update { it.copy(settings = settings.toState()) }
             uploader.onSettingsChanged()
+            offlineMap.wake()
         },
     )
 

@@ -37,6 +37,9 @@ val SyncIcon: ImageVector by lazy {
     svgIcon("Sync", "M20 11a8 8 0 0 0-14.5-4.5M4 13a8 8 0 0 0 14.5 4.5M5 3v4h4M19 21v-4h-4")
 }
 
+/** A folded map. */
+val MapIcon: ImageVector by lazy { svgIcon("Map", "M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14") }
+
 /** Four ascending bars. */
 val SignalIcon: ImageVector by lazy { svgIcon("Signal", "M5 18v-3M10 18v-6M15 18V9M20 18V5") }
 

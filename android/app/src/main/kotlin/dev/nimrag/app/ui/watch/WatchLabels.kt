@@ -8,7 +8,10 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.nimrag.app.R
+import android.text.format.Formatter
 import dev.nimrag.app.model.HistoryRetention
+import dev.nimrag.app.model.OfflineMapPhase
+import dev.nimrag.app.model.OfflineMapStatus
 
 /** "Off", "Every 15 min", "Every hour", "Every 4 hours": the interval as a row value and as a choice. */
 @Composable
@@ -29,6 +32,22 @@ internal fun historyRetentionLabel(choice: HistoryRetention): String = stringRes
         HistoryRetention.Everything -> R.string.history_retention_all
     },
 )
+
+/** "Off", "On · 78 MB on this phone", "On · downloading 34%", "On · waits for Wi-Fi": the offline map as a row value. */
+@Composable
+internal fun offlineMapLabel(status: OfflineMapStatus, enabled: Boolean): String {
+    val context = LocalContext.current
+    return when {
+        !enabled || status.phase == OfflineMapPhase.Off -> stringResource(R.string.offline_map_off)
+        status.phase == OfflineMapPhase.Ready ->
+            stringResource(R.string.offline_map_ready, Formatter.formatShortFileSize(context, status.bytes))
+        status.phase == OfflineMapPhase.Downloading -> stringResource(R.string.offline_map_downloading, status.percent)
+        status.phase == OfflineMapPhase.WaitsForWifi -> stringResource(R.string.offline_map_wifi)
+        status.phase == OfflineMapPhase.WaitsForSignIn -> stringResource(R.string.offline_map_signin)
+        status.phase == OfflineMapPhase.NoMapOnServer -> stringResource(R.string.offline_map_no_map)
+        else -> stringResource(R.string.offline_map_on)
+    }
+}
 
 /** The app's version name ("0.5.1"); a fixed one in previews, where there is no package. */
 @Composable

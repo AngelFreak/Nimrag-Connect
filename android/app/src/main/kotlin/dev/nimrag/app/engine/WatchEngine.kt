@@ -75,6 +75,7 @@ class WatchEngine(private val hub: Hub) : WatchController {
             startServiceIfPaired(StartSource.ProcessStart)
         }
         hub.uploader.start()
+        hub.offlineMap.start()
         hub.local.start()
         // Is the session from the last run still good? (a cheap GET /api/me with the saved cookie)
         hub.account.checkSession()
@@ -238,6 +239,13 @@ class WatchEngine(private val hub: Hub) : WatchController {
         hub.settings.historyRetention = choice
         publishSettings()
         hub.uploader.onHistoryChoiceChanged()
+    }
+
+    override fun setOfflineMap(on: Boolean) {
+        hub.settings.offlineMap = on
+        publishSettings()
+        hub.offlineMap.onChoiceChanged()
+        hub.log.info(if (on) "Offline map: on (Wi-Fi only)" else "Offline map: off, the copy on the phone is removed")
     }
 
     override fun setAutoSyncMinutes(minutes: Int) {
