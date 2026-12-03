@@ -174,6 +174,8 @@ describe('sleep history text and chart data', () => {
     high_score: 80,
     low_score: 80,
     avg_duration_s: 8 * 3600,
+    bed_at: null,
+    wake_at: null,
     ...over,
   });
   const history = (buckets: SleepBucket[], group: string, over: Partial<SleepHistory['stats']> = {}): SleepHistory => ({
@@ -194,6 +196,8 @@ describe('sleep history text and chart data', () => {
       avg_lowest: 70,
       avg_duration_s: 7.5 * 3600,
       long_nights: 1,
+      avg_bedtime: null,
+      avg_wake: null,
       ...over,
     },
   });

@@ -21,4 +21,9 @@ avg_highest: number | null, avg_lowest: number | null, avg_duration_s: number | 
 /**
  * Nights of at least `long_night_s`.
  */
-long_nights: number, };
+long_nights: number, 
+/**
+ * Average bedtime and wake time as local "HH:MM" (clock times averaged around midnight, so
+ * 23:30 and 00:30 give 00:00). `null` without nights.
+ */
+avg_bedtime: string | null, avg_wake: string | null, };

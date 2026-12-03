@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { tickCountFor, zeroBasedScale, type AxisUnit } from '../lib/ticks';
 import { PlotFrame, plotTicks } from './PlotFrame';
 import { EmptyNote } from './Unavailable';
@@ -32,6 +33,8 @@ interface BarSeriesProps {
   axisLabels?: string[];
   /** What the values are, for the value axis on the left (default whole numbers). */
   yUnit?: AxisUnit;
+  /** A page per bar (same length as `values`): that bar opens it when tapped. Not focusable; the page lists the same links. */
+  hrefs?: (string | null)[];
 }
 
 const W = 320;
@@ -39,7 +42,7 @@ const W = 320;
 const LABEL_BUDGET_PX = 16;
 
 /** Small bar chart (sleep per night, steps per day) drawn as SVG. */
-export function BarSeries({ values, labels, label, color = 'var(--stage-deep)', belowGoalColor, goal, highlightIndex, highlightColor = 'var(--sleep)', colors, summary, summaryVisible, emptyText, height = 84, max, axisLabels, yUnit = 'int' }: BarSeriesProps) {
+export function BarSeries({ values, labels, label, color = 'var(--stage-deep)', belowGoalColor, goal, highlightIndex, highlightColor = 'var(--sleep)', colors, summary, summaryVisible, emptyText, height = 84, max, axisLabels, yUnit = 'int', hrefs }: BarSeriesProps) {
   const present = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   if (present.length === 0) {
     return (
@@ -81,7 +84,17 @@ export function BarSeries({ values, labels, label, color = 'var(--stage-deep)', 
             return <rect key={i} x={x} y={height - 4} width={barW} height={4} rx={2} style={{ fill: 'var(--track)' }} />;
           }
           const fill = i === highlightIndex ? highlightColor : colors?.[i] ? colors[i] : goal !== undefined && v < goal && belowGoalColor ? belowGoalColor : color;
-          return <rect key={i} x={x} y={y(v)} width={barW} height={height - y(v)} rx={4} style={{ fill }} />;
+          const bar = <rect x={x} y={y(v)} width={barW} height={height - y(v)} rx={4} style={{ fill }} />;
+          const to = hrefs?.[i];
+          return to ? (
+            <Link key={i} to={to} tabIndex={-1} className="bar-link">
+              {/* The whole slot is the target, so a thin bar is easy to hit. */}
+              <rect x={i * slot} y={0} width={slot} height={height} style={{ fill: 'transparent' }} />
+              {bar}
+            </Link>
+          ) : (
+            <g key={i}>{bar}</g>
+          );
         })}
       </PlotFrame>
       {summary ? <p className={summaryVisible ? 'chart-summary' : 'sr-only'}>{summary}</p> : null}

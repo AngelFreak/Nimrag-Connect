@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -256,6 +256,18 @@ describe('MetricPage, a week', () => {
     const rows = within(screen.getByRole('region', { name: /newest first/ })).getAllByRole('link');
     // Today is the first row; yesterday the second.
     await userEvent.click(rows[1] as HTMLElement);
+    expect(screen.getByTestId('where')).toHaveTextContent(`/metrics/steps?range=1d&end=${day(1)}`);
+  });
+});
+
+describe('MetricPage, tapping a bar', () => {
+  it('opens that day on 1d from a bar of the steps chart', async () => {
+    mockApi({ '/api/metrics/steps': metric('steps', '7d'), [`/api/days/${day(1)}`]: emptyDay(day(1)) });
+    const { container } = renderAt('/metrics/steps?range=7d');
+    await screen.findByText('Day by day');
+    const hrefs = Array.from(container.querySelectorAll('a.bar-link')).map((a) => a.getAttribute('href'));
+    expect(hrefs).toContain(`/metrics/steps?range=1d&end=${day(1)}`);
+    fireEvent.click(container.querySelector(`a.bar-link[href="/metrics/steps?range=1d&end=${day(1)}"]`)!);
     expect(screen.getByTestId('where')).toHaveTextContent(`/metrics/steps?range=1d&end=${day(1)}`);
   });
 });

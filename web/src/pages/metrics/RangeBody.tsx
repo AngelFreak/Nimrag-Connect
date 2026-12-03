@@ -5,8 +5,8 @@ import { fmtDay } from '../../lib/dates';
 import { useIsDesktop } from '../../lib/hooks';
 import { flowChart } from './energyDay';
 import { FlowBars } from './FlowBars';
-import { chartHasData, rangeChart, rangeRows, rangeSummary, statText, tileStats, type ChartSpec, type RangeRow } from './model';
-import { metricHref, type MetricDef } from './period';
+import { bucketStarts, chartHasData, rangeChart, rangeRows, rangeSummary, statText, tileStats, type ChartSpec, type RangeRow } from './model';
+import { drillTarget, metricHref, type MetricDef } from './period';
 
 // A multi-day tab: the chart of the period, its figures, and a row for every day or week with a
 // value, newest first. A row opens that day (on 1d) or that week (on 7d).
@@ -20,7 +20,7 @@ export function RangeBody({ def, data, today }: { def: MetricDef; data: MetricRa
   const flows = def.key === 'energy' ? flowChart(data, (iso) => fmtDay(iso, { weekday: 'short' })) : null;
   const chart = chartHasData(spec) ? (
     <>
-      <Plot spec={spec} label={`${def.title} ${week ? 'by week' : 'by day'}`} summary={rangeSummary(def, data)} />
+      <Plot spec={spec} hrefs={bucketStarts(data).map((start) => { const t = drillTarget(def, data.bucket, start, today); return t ? metricHref(def.key, t.range, t.end, today) : null; })} label={`${def.title} ${week ? 'by week' : 'by day'}`} summary={rangeSummary(def, data)} />
       {flows?.hasData ? (
         <>
           <p className="chart-note">Charged and drained {week ? 'per week' : 'per day'}</p>
@@ -88,7 +88,8 @@ export function RangeBody({ def, data, today }: { def: MetricDef; data: MetricRa
   );
 }
 
-function Plot({ spec, label, summary }: { spec: ChartSpec; label: string; summary: string }) {
+/** `hrefs`: the page of each bar (a day opens on 1d, a week on 7d); the rows under the chart list the same links. */
+function Plot({ spec, label, summary, hrefs }: { spec: ChartSpec; label: string; summary: string; hrefs: (string | null)[] }) {
   const desktop = useIsDesktop();
   const height = desktop ? 240 : 150;
   if (spec.kind === 'stacked') {
@@ -137,6 +138,7 @@ function Plot({ spec, label, summary }: { spec: ChartSpec; label: string; summar
           {...(spec.axisLabels ? { axisLabels: spec.axisLabels } : {})}
           {...(spec.goal !== undefined ? { goal: spec.goal } : {})}
           {...(spec.belowGoalColor ? { belowGoalColor: spec.belowGoalColor } : {})}
+          hrefs={hrefs}
           height={height}
         />
       )}

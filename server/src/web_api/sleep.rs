@@ -19,7 +19,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate, Timelike};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
@@ -129,6 +129,10 @@ pub struct SleepBucket {
     pub low_score: Option<f64>,
     /// Mean time asleep of the bucket's nights.
     pub avg_duration_s: Option<f64>,
+    /// `group=day` with a night: when the night started and ended (RFC 3339 in the user's zone,
+    /// as the one-night endpoint reports them). Otherwise `null`.
+    pub bed_at: Option<String>,
+    pub wake_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -148,6 +152,36 @@ pub struct SleepHistoryStats {
     pub avg_duration_s: Option<f64>,
     /// Nights of at least `long_night_s`.
     pub long_nights: u32,
+    /// Average bedtime and wake time as local "HH:MM" (clock times averaged around midnight, so
+    /// 23:30 and 00:30 give 00:00). `null` without nights.
+    pub avg_bedtime: Option<String>,
+    pub avg_wake: Option<String>,
+}
+
+/// Minutes after local midnight of an RFC 3339 time (its own offset is the user's zone).
+fn clock_minutes(rfc: &str) -> Option<f64> {
+    let t = chrono::DateTime::parse_from_rfc3339(rfc).ok()?.time();
+    Some(f64::from(t.hour() * 60 + t.minute()) + f64::from(t.second()) / 60.0)
+}
+
+/// The mean of clock times (minutes after midnight) around the 24 h circle, as "HH:MM".
+fn circular_mean_clock(minutes: &[f64]) -> Option<String> {
+    if minutes.is_empty() {
+        return None;
+    }
+    let day = 24.0 * 60.0;
+    let (mut sin, mut cos) = (0.0_f64, 0.0_f64);
+    for m in minutes {
+        let a = m / day * std::f64::consts::TAU;
+        sin += a.sin();
+        cos += a.cos();
+    }
+    if sin.abs() < 1e-9 && cos.abs() < 1e-9 {
+        return None;
+    }
+    let mean = (sin.atan2(cos) / std::f64::consts::TAU * day).rem_euclid(day);
+    let total = (mean.round() as u32) % (24 * 60);
+    Some(format!("{:02}:{:02}", total / 60, total % 60))
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
@@ -230,6 +264,8 @@ async fn history(
                 high_score: None,
                 low_score: None,
                 avg_duration_s: None,
+                bed_at: None,
+                wake_at: None,
             });
             members.push(Vec::new());
         }
@@ -247,6 +283,10 @@ async fn history(
         b.high_score = scores().reduce(f64::max);
         b.low_score = scores().reduce(f64::min);
         b.avg_duration_s = mean(m.iter().map(|n| n.duration_s)).map(f64::round);
+        if let (Group::Day, [n]) = (group, m.as_slice()) {
+            b.bed_at = Some(n.start.clone());
+            b.wake_at = Some(n.end.clone());
+        }
     }
 
     let scores = || list.iter().filter_map(|n| n.score);
@@ -261,6 +301,18 @@ async fn history(
         avg_duration_s: mean(list.iter().map(|n| n.duration_s)).map(f64::round),
         long_nights: u32::try_from(list.iter().filter(|n| n.duration_s >= LONG_NIGHT_S).count())
             .unwrap_or(u32::MAX),
+        avg_bedtime: circular_mean_clock(
+            &list
+                .iter()
+                .filter_map(|n| clock_minutes(&n.start))
+                .collect::<Vec<_>>(),
+        ),
+        avg_wake: circular_mean_clock(
+            &list
+                .iter()
+                .filter_map(|n| clock_minutes(&n.end))
+                .collect::<Vec<_>>(),
+        ),
     };
     Ok(Json(SleepHistory {
         sample: ctx.sample(),
