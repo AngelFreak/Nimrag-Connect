@@ -1,7 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import type { SleepBucket } from '../../api/generated/SleepBucket';
 import type { SleepHistory } from '../../api/generated/SleepHistory';
-import { BarSeries, Card, CardHeader, EmptyState, Legend, PageHeader, PeriodToolbar, SampleDataChip, SeriesChart, StatStrip, StatTile, Table, TopBar, rangeLabel } from '../../components';
+import { BarSeries, Card, CardHeader, EmptyState, Legend, PageHeader, PeriodToolbar, SampleDataChip, SeriesChart, StatStrip, StatTile, TopBar, rangeLabel } from '../../components';
 import { fmtInt } from '../../lib/format';
 import { useIsDesktop, usePageTitle } from '../../lib/hooks';
 import { fmtSeconds } from './model';
@@ -9,7 +8,9 @@ import { StatsSection } from './desktop';
 import { CardSkeleton, ChartSummary, LoadError } from './parts';
 import { PeriodNav, RangeBar, usePeriod, type PeriodOption } from './period';
 import { useSleepHistory, type SleepGroup } from './queries';
-import { bucketName, durationChartSummary, scoreChartSummary, sleepChart, sleepStatLabels, sleepSummary } from './ranges';
+import { durationChartSummary, scoreChartSummary, sleepChart, sleepStatLabels } from './ranges';
+import { NightList, SleepTimesCard } from './SleepNights';
+import { bucketHref } from './sleepTimes';
 
 // The Sleep score page for more than one night: the score as a line, the time asleep as bars (green
 // from 8 h), and the average, highest and lowest score. 7d and 4w show one point per night, 1y one
@@ -109,11 +110,12 @@ function Body({ data }: { data: SleepHistory }) {
   if (desktop) return <BodyDesktop data={data} />;
   return (
     <>
+      <SleepTimesCard data={data} />
       <div className="grid-panels" style={{ alignItems: 'start' }}>
         <ScoreCard data={data} />
         <DurationCard data={data} />
       </div>
-      <DataTable data={data} />
+      <NightList data={data} />
     </>
   );
 }
@@ -168,6 +170,7 @@ function DurationCard({ data }: { data: SleepHistory }) {
         goal={goalMin}
         summary={durationChartSummary(data)}
         summaryVisible
+        hrefs={data.buckets.map((b) => bucketHref(b, data.group, data.today))}
         height={110}
       />
       <Legend
@@ -177,29 +180,6 @@ function DurationCard({ data }: { data: SleepHistory }) {
         ]}
       />
     </Card>
-  );
-}
-
-/** The same numbers as a table, for those who prefer to read them. */
-function DataTable({ data }: { data: SleepHistory }) {
-  const rows = data.buckets.filter((b) => b.nights > 0);
-  return (
-    <details className="data-details">
-      <summary>Show the numbers as a table</summary>
-      <p className="stat__sub">{sleepSummary(data)}</p>
-      <Table<SleepBucket>
-        caption={data.group === 'month' ? 'Sleep by month' : 'Sleep by night'}
-        density="compact"
-        rows={rows}
-        rowKey={(b) => b.from}
-        columns={[
-          { key: 'when', header: data.group === 'month' ? 'Month' : 'Night', cell: (b) => bucketName(b, data.group) },
-          { key: 'nights', header: 'Nights', cell: (b) => String(b.nights), align: 'end' },
-          { key: 'score', header: 'Score', cell: (b) => fmtInt(b.avg_score), align: 'end' },
-          { key: 'asleep', header: 'Time asleep', cell: (b) => fmtSeconds(b.avg_duration_s), align: 'end' },
-        ]}
-      />
-    </details>
   );
 }
 
@@ -218,6 +198,7 @@ function BodyDesktop({ data }: { data: SleepHistory }) {
   const per = data.group === 'month' ? 'month' : 'night';
   return (
     <div className="stats-stack">
+      <SleepTimesCard data={data} />
       <StatsSection title="Sleep Score" aside={s.scored_nights > 0 ? `${s.scored_nights} scored night${s.scored_nights === 1 ? '' : 's'}` : undefined}>
         <SeriesChart
           label={`Sleep score ${data.group === 'month' ? 'by month' : 'by night'}`}
@@ -251,6 +232,7 @@ function BodyDesktop({ data }: { data: SleepHistory }) {
           goal={goalMin}
           summary={durationChartSummary(data)}
           summaryVisible
+          hrefs={data.buckets.map((b) => bucketHref(b, data.group, data.today))}
           height={200}
         />
         <Legend
@@ -267,7 +249,7 @@ function BodyDesktop({ data }: { data: SleepHistory }) {
         />
       </StatsSection>
 
-      <DataTable data={data} />
+      <NightList data={data} />
     </div>
   );
 }

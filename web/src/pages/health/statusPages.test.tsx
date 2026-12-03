@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -78,6 +78,8 @@ const bucket = (from: string, over: Partial<SleepBucket> = {}): SleepBucket => (
   high_score: 80,
   low_score: 80,
   avg_duration_s: 8 * 3600,
+  bed_at: null,
+  wake_at: null,
   ...over,
 });
 function history(buckets: SleepBucket[], over: Partial<SleepHistory['stats']> = {}, group = 'day'): SleepHistory {
@@ -100,6 +102,8 @@ function history(buckets: SleepBucket[], over: Partial<SleepHistory['stats']> = 
       avg_lowest: null,
       avg_duration_s: nights ? 8 * 3600 : null,
       long_nights: nights,
+      avg_bedtime: null,
+      avg_wake: null,
       ...over,
     },
   };
@@ -345,6 +349,58 @@ describe('SleepPage for more than one night', () => {
     // the green and blue bars are explained
     expect(screen.getByText('8 h or more')).toBeInTheDocument();
     expect(screen.getByText('Under 8 h')).toBeInTheDocument();
+  });
+
+  it('draws the sleep times and lists the nights newest first, each row opening its night', async () => {
+    const timed = week.map((b, i) => (b.nights === 0 ? b : { ...b, bed_at: `${addDays(b.from, -1)}T23:${10 + i}:00+01:00`, wake_at: `${b.from}T06:3${i}:00+01:00` }));
+    mockApi({ '/api/sleep/history': history(timed, { avg_bedtime: '23:30', avg_wake: '06:33' }) });
+    renderAt('/sleep?range=7d');
+    const chart = await screen.findByRole('img', { name: /^Sleep times: / });
+    expect(chart).toBeInTheDocument();
+    expect(screen.getByText('Avg bedtime')).toBeInTheDocument();
+    expect(screen.getByText('23:30')).toBeInTheDocument();
+    expect(screen.getByText('Avg wake time')).toBeInTheDocument();
+    expect(screen.getByText('06:33')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Sleep by night, newest first' });
+    const rows = within(list).getAllByRole('link');
+    // Six of the seven days have a night; the newest is today.
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toHaveAttribute('href', `/sleep/${TODAY}`);
+    expect(rows[0]).toHaveTextContent('Score 76');
+    expect(rows[0]).toHaveTextContent('asleep');
+    expect(rows.map((r) => r.getAttribute('href'))).not.toContain(`/sleep/${day(4)}`);
+    await userEvent.click(rows[1]!);
+    expect(screen.getByTestId('where')).toHaveTextContent(`/sleep/${day(1)}`);
+  });
+
+  it('opens a night from its bar in the sleep times and the duration charts', async () => {
+    const timed = week.map((b) => (b.nights === 0 ? b : { ...b, bed_at: `${addDays(b.from, -1)}T23:00:00+01:00`, wake_at: `${b.from}T07:00:00+01:00` }));
+    mockApi({ '/api/sleep/history': history(timed, { avg_bedtime: '23:00', avg_wake: '07:00' }) });
+    const { container } = renderAt('/sleep?range=7d');
+    await screen.findByRole('img', { name: /^Sleep times: / });
+    const links = Array.from(container.querySelectorAll('a.bar-link'));
+    // Six bars in each of the two charts.
+    expect(links.map((a) => a.getAttribute('href')).filter((h) => h === `/sleep/${day(1)}`)).toHaveLength(2);
+    fireEvent.click(container.querySelector(`a[data-night="${day(1)}"]`)!);
+    expect(screen.getByTestId('where')).toHaveTextContent(`/sleep/${day(1)}`);
+  });
+
+  it('lists the months of 1y, each opening the 4 weeks that end with it', async () => {
+    mockApi({
+      '/api/sleep/history': history(
+        [bucket(day(60), { from: '2026-09-01', to: '2026-09-30', nights: 20 }), bucket(day(29), { from: '2026-10-01', to: TODAY, nights: 25, avg_score: 82 })],
+        { avg_highest: 90, avg_lowest: 60 },
+        'month',
+      ),
+    });
+    renderAt('/sleep?range=1y');
+    const list = await screen.findByRole('list', { name: 'Sleep by month, newest first' });
+    const rows = within(list).getAllByRole('link');
+    expect(rows.map((r) => r.getAttribute('href'))).toEqual(['/sleep?range=4w', '/sleep?range=4w&end=2026-09-30']);
+    expect(rows[1]).toHaveTextContent('20 nights');
+    expect(screen.queryByRole('img', { name: /^Sleep times/ })).not.toBeInTheDocument();
+    await userEvent.click(rows[1]!);
+    expect(screen.getByTestId('where')).toHaveTextContent('/sleep');
   });
 
   it('asks for months for 1y and calls the stats averages', async () => {
