@@ -14,6 +14,7 @@ pub mod activities;
 pub mod admin;
 pub mod app;
 pub mod backups;
+pub mod battery;
 pub mod body;
 pub mod daily;
 pub mod days;
@@ -72,6 +73,7 @@ pub fn router() -> Router<AppState> {
         .merge(status_explain::routes())
         .merge(body::routes())
         .merge(workouts::routes())
+        .merge(battery::routes())
         .merge(system::routes())
         .merge(export::routes())
         .merge(crate::garmin::api::routes())
@@ -342,6 +344,15 @@ pub fn export_types(dir: &Path) -> anyhow::Result<()> {
         workouts::DeviceQueue,
         workouts::DeviceResult,
         workouts::DeviceResultResponse,
+        battery::BatteryReading,
+        battery::BatteryUpload,
+        battery::BatteryStored,
+        battery::BatteryOrigin,
+        battery::BatteryPoint,
+        battery::BatteryActivity,
+        battery::BatteryLatest,
+        battery::BatteryStats,
+        battery::BatteryResponse,
         system::DevicesResponse,
         system::StorageResponse,
         system::AboutResponse,

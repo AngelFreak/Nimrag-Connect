@@ -33,6 +33,7 @@ use crate::api::{self, ApiError, AppState};
 use crate::edits::{self, DeviceState};
 use crate::ledger::Meta;
 use crate::users::{self, Role};
+use crate::web_api::battery::{self, BatteryReading};
 use crate::{auth, db, derive, derived, ingest, outbox, store};
 use anyhow::{bail, Context, Result};
 use axum::{
@@ -192,6 +193,23 @@ impl Embedded {
                 .await
         })?;
         Ok(created)
+    }
+
+    /// Store watch battery readings (`(unix ms, percent)`) for the local user, as
+    /// `POST /api/device/battery` does for the real server, with one difference: a reading that
+    /// breaks the rules (a level outside 0 to 100, a time too old or in the future) is skipped
+    /// rather than failing the whole batch, so one odd reading never blocks the rest. Duplicates
+    /// are ignored. Returns how many were new. Blocking; never call it from inside an async context.
+    pub fn ingest_battery(&self, readings: &[(i64, f64)]) -> Result<u32> {
+        let now = self.state.now();
+        let readings: Vec<BatteryReading> = readings
+            .iter()
+            .map(|&(ts_ms, percent)| BatteryReading { ts_ms, percent })
+            .filter(|r| battery::reading_problem(r, now).is_none())
+            .collect();
+        self.rt()
+            .block_on(battery::insert(&self.state.pool, self.user_id, &readings))
+            .map_err(|_| anyhow::anyhow!("storing the battery readings failed"))
     }
 
     /// Of `sha256s`, those this copy does not have (order kept).

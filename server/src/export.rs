@@ -581,6 +581,13 @@ static TABLES: &[Table] = &[
         from: "FROM battery WHERE user_id = ? ORDER BY ts",
     },
     Table {
+        // The level the phone read at each sync (`watch_battery` table); `watch_battery` above is
+        // the readings inside activity files.
+        file: "watch_battery_sync",
+        cols: &[c("time", "ts", Time), c("percent", "percent", Real)],
+        from: "FROM watch_battery WHERE user_id = ? ORDER BY ts",
+    },
+    Table {
         file: "settings",
         cols: &[c("key", "key", Text), c("value", "value", Text)],
         from: "FROM user_settings WHERE user_id = ? ORDER BY key",

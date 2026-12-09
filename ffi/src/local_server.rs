@@ -43,6 +43,15 @@ pub struct LocalFileMeta {
     pub watch_timestamp: i64,
 }
 
+/// One reading of the watch's battery level.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LocalBatteryReading {
+    /// Unix milliseconds.
+    pub ts_ms: i64,
+    /// 0 to 100.
+    pub percent: u8,
+}
+
 /// A stored file of the real server, as `GET /api/device/files` lists it, for
 /// `LocalServer::ingest_history_file` (see `docs/design/history-on-phone.md`).
 #[derive(Debug, Clone, uniffi::Record)]
@@ -145,6 +154,19 @@ impl LocalServer {
             watch_timestamp: (meta.watch_timestamp > 0).then_some(meta.watch_timestamp),
         };
         server.ingest_bytes(&bytes, meta).map_err(failed)
+    }
+
+    /// Stores watch battery readings for the battery chart of this
+    /// copy. Duplicates are ignored. Returns how many were new.
+    pub fn ingest_battery(
+        &self,
+        readings: Vec<LocalBatteryReading>,
+    ) -> Result<u32, LocalServerError> {
+        let rows: Vec<(i64, f64)> = readings
+            .iter()
+            .map(|r| (r.ts_ms, f64::from(r.percent)))
+            .collect();
+        self.running()?.ingest_battery(&rows).map_err(failed)
     }
 
     /// Of these file hashes, the ones this copy does not have.

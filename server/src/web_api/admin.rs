@@ -342,6 +342,7 @@ async fn delete_user(
         "DELETE FROM file_owners WHERE user_id = ?",
         "DELETE FROM user_settings WHERE user_id = ?",
         "DELETE FROM body_measurements WHERE user_id = ?",
+        "DELETE FROM watch_battery WHERE user_id = ?",
         "DELETE FROM strength_set_overrides WHERE user_id = ?",
         "DELETE FROM workouts WHERE user_id = ?",
         "DELETE FROM garmin_uploads WHERE user_id = ?",

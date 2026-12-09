@@ -311,6 +311,30 @@ async fn a_users_export_holds_their_own_rows_and_files_and_nothing_of_anyone_els
 }
 
 #[tokio::test]
+async fn sync_battery_readings_export_as_their_own_csv_for_their_owner_only() {
+    let t = two_users().await;
+    for (uid, ts, pct) in [
+        (t.a, 1_795_000_000, 81.0),
+        (t.a, 1_795_000_900, 80.0),
+        (t.b, 1_795_000_000, 33.0),
+    ] {
+        t.e.exec(&format!(
+            "INSERT INTO watch_battery (user_id, ts, percent) VALUES ({uid}, {ts}, {pct})"
+        ))
+        .await;
+    }
+    let za = unzip(&export_for(&t.e, &t.cookie_a).await.bytes);
+    let rows = parse_csv(&text(&za, "csv/watch_battery_sync.csv"));
+    assert_eq!(rows.len(), 3, "header and A's two readings: {rows:?}");
+    assert!(rows
+        .iter()
+        .skip(1)
+        .all(|r| r.iter().any(|c| c == "81" || c == "80")));
+    let zb = unzip(&export_for(&t.e, &t.cookie_b).await.bytes);
+    assert_eq!(parse_csv(&text(&zb, "csv/watch_battery_sync.csv")).len(), 2);
+}
+
+#[tokio::test]
 async fn the_admin_gets_403_and_a_device_token_or_no_session_is_refused() {
     let t = two_users().await;
     let e = &t.e;

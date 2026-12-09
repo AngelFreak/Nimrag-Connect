@@ -89,12 +89,8 @@ pub async fn last_data_ts(ctx: &Ctx) -> Res<Option<i64>> {
 
 async fn devices(user: DataUser, State(state): State<AppState>) -> Res<Json<DevicesResponse>> {
     let ctx = Ctx::new(&state, user.id).await?;
-    let battery: Option<(i64, f64)> = sqlx::query_as(
-        "SELECT ts, percent FROM battery WHERE user_id = ? ORDER BY ts DESC LIMIT 1",
-    )
-    .bind(ctx.uid)
-    .fetch_optional(&ctx.pool)
-    .await?;
+    // The newest of the phone's sync readings and the activity files'.
+    let battery = super::battery::latest(&ctx.pool, ctx.uid).await?;
     let since =
         crate::settings::rfc3339(chrono_tz::Tz::UTC, ctx.now - 86_400).replace("+00:00", "Z");
     let new_files: i64 = sqlx::query_scalar(

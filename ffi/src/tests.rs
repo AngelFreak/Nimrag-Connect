@@ -466,6 +466,27 @@ fn local_server_starts_ingests_and_stops() {
     assert!(server.ingest_file(bytes.clone(), meta.clone()).unwrap());
     assert!(!server.ingest_file(bytes, meta.clone()).unwrap());
     assert!(server.summary().unwrap().contains("\"files\":1"));
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let reading = |ago_min: i64, percent: u8| crate::local_server::LocalBatteryReading {
+        ts_ms: now_ms - ago_min * 60_000,
+        percent,
+    };
+    assert_eq!(
+        server
+            .ingest_battery(vec![reading(30, 80), reading(15, 79)])
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        server
+            .ingest_battery(vec![reading(30, 80), reading(1, 78)])
+            .unwrap(),
+        1,
+        "the first of these is already here"
+    );
     server.stop();
     assert!(matches!(
         server.ingest_file(vec![1], meta),
