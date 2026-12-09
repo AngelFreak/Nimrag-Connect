@@ -409,22 +409,47 @@ internal fun LogHeader(
 }
 
 /**
- * The log as plain text, oldest first, for sharing. The log never holds the unit id or the
- * token, so it is safe to send as it is.
+ * The log as plain text for sharing: the newest lines that fit in [REPORT_MAX_CHARS], oldest of
+ * those first. A chat cuts a long paste, and the newest lines are the ones that matter, so the
+ * old ones are left out (and counted). The log never holds the unit id or the token.
  */
-internal fun logReport(log: List<LogLine>, version: String): String = buildString {
-    append("Nimrag Connect ").append(version)
-    append(", Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")")
-    append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
-    log.asReversed().forEach { line ->
+internal fun logReport(log: List<LogLine>, version: String): String {
+    val header = "Nimrag Connect $version, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}\n"
+    // The log is newest first; the report reads oldest first.
+    val lines = log.asReversed().map { line ->
         val level = when (line.level) {
             LogLine.Level.Info -> "I"
             LogLine.Level.Warning -> "W"
             LogLine.Level.Error -> "E"
         }
-        append(ReportTime.format(Instant.ofEpochMilli(line.atMs).atZone(ZoneId.systemDefault()))).append(' ').append(level).append("  ").append(line.text).append('\n')
+        ReportTime.format(Instant.ofEpochMilli(line.atMs).atZone(ZoneId.systemDefault())) + " " + level + "  " + line.text + "\n"
+    }
+    return fitReport(header, lines)
+}
+
+internal const val REPORT_MAX_CHARS = 15_000
+
+/** [header] plus the newest of [lines] (oldest first, each ending in a newline) within [max] characters. */
+internal fun fitReport(header: String, lines: List<String>, max: Int = REPORT_MAX_CHARS): String {
+    var total = header.length
+    var firstKept = lines.size
+    while (firstKept > 0) {
+        val next = lines[firstKept - 1].length
+        // Room is kept for the "(N older lines left out)" line, whose width depends on N.
+        val left = firstKept - 1
+        val note = if (left > 0) omittedNote(left).length else 0
+        if (total + next + note > max) break
+        total += next
+        firstKept--
+    }
+    return buildString {
+        append(header)
+        if (firstKept > 0) append(omittedNote(firstKept))
+        for (i in firstKept until lines.size) append(lines[i])
     }
 }
+
+private fun omittedNote(n: Int) = "($n older lines left out)\n"
 
 private val ReportTime: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
