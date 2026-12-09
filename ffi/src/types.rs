@@ -396,6 +396,9 @@ pub enum Event {
         failed: u32,
         skipped: u32,
     },
+    WatchRequestSkipped {
+        cycle: u32,
+    },
     Unsupported {
         message_id: u16,
     },

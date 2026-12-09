@@ -130,6 +130,12 @@ pub struct SyncCycle {
     next_transfer: u64,
     /// A trigger that arrived while busy (at most one).
     queued: Option<SyncTrigger>,
+    /// The queued trigger is a watch request (5037) that arrived while a
+    /// cycle was running (not one held back before the handshake). [ours]
+    queued_during_cycle: bool,
+    /// The running cycle fetched the directory listing (it is not a
+    /// FileAvailable-only cycle). [ours]
+    listed: bool,
     /// Files announced by 5009 that no cycle has taken yet (at most
     /// `MAX_ANNOUNCED`, no two the same file). They join the end of the
     /// running cycle's file list, or start a `SyncTrigger::FileAvailable`
@@ -162,6 +168,8 @@ impl SyncCycle {
             cycle: 0,
             next_transfer: (config.connection_epoch as u64) << 32,
             queued: None,
+            queued_during_cycle: false,
+            listed: false,
             announced: Vec::new(),
             handled: VecDeque::new(),
             entries: Vec::new(),
@@ -236,6 +244,7 @@ impl SyncCycle {
             _ => {
                 if self.queued.is_none() {
                     self.queued = Some(SyncTrigger::Watch { option });
+                    self.queued_during_cycle = !matches!(self.state, State::Idle);
                 }
             }
         }
@@ -279,7 +288,21 @@ impl SyncCycle {
         if !matches!(self.state, State::Idle) {
             return;
         }
+        let during_cycle = std::mem::take(&mut self.queued_during_cycle);
         match self.queued.take() {
+            Some(SyncTrigger::Watch { .. }) if during_cycle && self.listed => {
+                // The watch asked again while the cycle that just listed its
+                // directory was running: nothing new is expected. Files it
+                // wrote without announcing them wait for the next sync. [ours]
+                self.listed = false;
+                cx.out
+                    .events
+                    .push(Event::WatchRequestSkipped { cycle: self.cycle });
+                if !self.announced.is_empty() {
+                    self.reset_cycle(SyncTrigger::FileAvailable, cx);
+                    self.next_file(cx);
+                }
+            }
             Some(SyncTrigger::Watch { option }) => {
                 self.begin_cycle(SyncTrigger::Watch { option }, cx)
             }
@@ -296,6 +319,7 @@ impl SyncCycle {
 
     fn begin_cycle(&mut self, trigger: SyncTrigger, cx: &mut Ctx) {
         self.reset_cycle(trigger, cx);
+        self.listed = true;
         self.state = State::Filter;
         cx.req.send(
             cx.out,
@@ -307,6 +331,7 @@ impl SyncCycle {
 
     fn reset_cycle(&mut self, trigger: SyncTrigger, cx: &mut Ctx) {
         self.cycle += 1;
+        self.listed = false;
         self.downloaded = 0;
         self.archived = 0;
         self.failed = 0;

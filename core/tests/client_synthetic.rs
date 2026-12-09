@@ -825,7 +825,7 @@ fn start_sync_without_a_5037_reports_not_granted_after_30_seconds() {
 }
 
 #[test]
-fn a_5037_during_a_cycle_is_acked_and_runs_one_more_cycle() {
+fn a_5037_during_a_listing_cycle_is_acked_and_runs_no_second_cycle() {
     let mut sim = Sim::new();
     sim.watch
         .add_file(fake_entry(FILE_A, 32, 100), lcg_bytes(9, 100));
@@ -839,11 +839,81 @@ fn a_5037_during_a_cycle_is_acked_and_runs_one_more_cycle() {
     let started = sim
         .events_of(|e| matches!(e, Event::SyncStarted { .. }))
         .len();
-    assert_eq!(started, 2, "one queued, the duplicate dropped");
+    assert_eq!(started, 1, "the watch's repeat requests start nothing");
     let finished = sim
         .events_of(|e| matches!(e, Event::SyncFinished { .. }))
         .len();
-    assert_eq!(finished, 2);
+    assert_eq!(finished, 1);
+    assert_eq!(
+        sim.events_of(|e| matches!(e, Event::WatchRequestSkipped { cycle: 1 }))
+            .len(),
+        1
+    );
+    assert_eq!(sim.phone_requests(5007).len(), 1, "one listing only");
+    assert_eq!(sim.client.phase(), Phase::Ready);
+}
+
+#[test]
+fn a_phone_started_sync_with_the_watchs_repeat_request_runs_one_cycle() {
+    let mut sim = Sim::new();
+    sim.watch
+        .add_file(fake_entry(FILE_A, 32, 100), lcg_bytes(9, 100));
+    sim.handshake();
+    sim.input(Input::StartSync);
+    assert_eq!(sim.downloaded().len(), 1);
+    sim.watch_sends(&sim.watch.sync_request(1));
+    store_everything(&mut sim);
+    assert_eq!(sim.phone_requests(5007).len(), 1);
+    assert_eq!(sim.phone_requests(5043).len(), 1);
+    assert_eq!(
+        sim.events_of(|e| matches!(e, Event::SyncFinished { .. }))
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_5037_while_idle_still_starts_a_cycle() {
+    let mut sim = Sim::new();
+    sim.handshake();
+    sim.watch_sends(&sim.watch.sync_request(1));
+    sim.watch_sends(&sim.watch.sync_request(1));
+    assert_eq!(sim.phone_requests(5007).len(), 2);
+    assert!(sim
+        .events_of(|e| matches!(e, Event::WatchRequestSkipped { .. }))
+        .is_empty());
+}
+
+#[test]
+fn a_caller_sync_queued_during_a_cycle_still_runs() {
+    let mut sim = Sim::new();
+    sim.watch
+        .add_file(fake_entry(FILE_A, 32, 100), lcg_bytes(9, 100));
+    sim.handshake();
+    sim.watch_sends(&sim.watch.sync_request(2));
+    sim.input(Input::StartSync);
+    store_everything(&mut sim);
+    assert_eq!(sim.phone_requests(5043).len(), 1);
+    assert_eq!(sim.phone_requests(5007).len(), 2, "a second listing ran");
+}
+
+#[test]
+fn a_5009_during_a_cycle_is_fetched_even_when_the_repeat_5037_is_dropped() {
+    let mut sim = Sim::new();
+    sim.watch
+        .add_file(fake_entry(FILE_A, 32, 100), lcg_bytes(9, 100));
+    sim.handshake();
+    sim.watch_sends(&sim.watch.sync_request(2));
+    sim.watch
+        .add_file(fake_entry(FILE_B, 4, 50), lcg_bytes(3, 50));
+    sim.watch_sends(&sim.watch.file_available(FILE_B));
+    sim.watch_sends(&sim.watch.sync_request(1));
+    store_everything(&mut sim);
+    store_everything(&mut sim);
+    let got: Vec<u16> = sim.downloaded().iter().map(|(_, e, _)| e.index).collect();
+    assert_eq!(got, vec![FILE_A, FILE_B]);
+    assert_eq!(sim.phone_requests(5007).len(), 1);
+    assert_eq!(sim.client.phase(), Phase::Ready);
 }
 
 // ---- 6.10 MLR through the client ----------------------------------------------------------------------------------------------

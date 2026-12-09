@@ -315,6 +315,12 @@ pub enum Event {
         /// Files left alone because of `ClientConfig::skip`.
         skipped: u32,
     },
+    /// The watch asked for a sync (5037) while the cycle `cycle` was
+    /// running and listing its directory; the request was acknowledged but
+    /// no second cycle was started (nothing new is expected).
+    WatchRequestSkipped {
+        cycle: u32,
+    },
     /// A watch request we do not implement; answered "not supported".
     Unsupported {
         message_id: u16,

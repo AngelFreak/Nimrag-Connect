@@ -362,6 +362,7 @@ impl From<core::Event> for Event {
             core::Event::StaleConfirmation { transfer_id } => {
                 Event::StaleConfirmation { transfer_id }
             }
+            core::Event::WatchRequestSkipped { cycle } => Event::WatchRequestSkipped { cycle },
             core::Event::SyncFinished {
                 cycle,
                 downloaded,
