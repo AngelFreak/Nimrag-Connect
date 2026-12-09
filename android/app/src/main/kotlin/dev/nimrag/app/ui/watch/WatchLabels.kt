@@ -11,6 +11,7 @@ import dev.nimrag.app.R
 import android.text.format.Formatter
 import dev.nimrag.app.model.HistoryRetention
 import dev.nimrag.app.model.OfflineMapPhase
+import dev.nimrag.app.model.OfflineMapText
 import dev.nimrag.app.model.OfflineMapStatus
 
 /** "Off", "Every 15 min", "Every hour", "Every 4 hours": the interval as a row value and as a choice. */
@@ -44,6 +45,7 @@ internal fun offlineMapLabel(status: OfflineMapStatus, enabled: Boolean): String
         status.phase == OfflineMapPhase.Downloading -> stringResource(R.string.offline_map_downloading, status.percent)
         status.phase == OfflineMapPhase.WaitsForWifi -> stringResource(R.string.offline_map_wifi)
         status.phase == OfflineMapPhase.WaitsForSignIn -> stringResource(R.string.offline_map_signin)
+        status.phase == OfflineMapPhase.NoSpace -> OfflineMapText.noSpace(status.needBytes, status.freeBytes)
         status.phase == OfflineMapPhase.NoMapOnServer -> stringResource(R.string.offline_map_no_map)
         else -> stringResource(R.string.offline_map_on)
     }

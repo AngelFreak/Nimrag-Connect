@@ -331,7 +331,7 @@ class OfflineMapTest {
     fun `too little free space is refused before anything is written`() {
         val server = FakeMapServer(map(100_000))
         val out = copy(server, free = 1_000).sync("https://s", "tok")
-        assertEquals(MapOutcome.Failed("Not enough free space on the phone"), out)
+        assertTrue(out is MapOutcome.NoSpace, out.toString())
         assertTrue(server.gets.isEmpty())
         assertFalse(part().exists())
     }
@@ -359,5 +359,63 @@ class OfflineMapTest {
         assertNull(c.have())
         assertEquals(0L, c.haveBytes())
         assertEquals(0L, c.partBytes())
+    }
+
+    @Test
+    fun `no space says what is needed against what is free`() {
+        val server = FakeMapServer(map(100_000))
+        val out = copy(server, free = 1_000).sync("https://s", "tok") as MapOutcome.NoSpace
+        assertEquals(100_000L + OfflineMapRules.FREE_SPACE_MARGIN, out.needBytes)
+        assertEquals(1_000L, out.freeBytes)
+    }
+
+    @Test
+    fun `a folder that does not exist yet reports the free space of the volume it will be on`() {
+        val missing = File(dir, "a/b/c")
+        assertTrue(freeSpaceOf(missing) > 0L)
+        assertEquals(freeSpaceOf(dir), freeSpaceOf(missing))
+    }
+
+    @Test
+    fun `no space waits 6 hours, other failures 15 minutes`() {
+        assertEquals(6L * 3600_000L, OfflineMapRules.retryDelayMs(MapOutcome.NoSpace(280_000_000, 120_000_000)))
+        assertEquals(15L * 60_000L, OfflineMapRules.retryDelayMs(MapOutcome.Failed("x")))
+        assertEquals(15L * 60_000L, OfflineMapRules.retryDelayMs(MapOutcome.Failed("x", unreachable = true)))
+    }
+
+    @Test
+    fun `a try waits for its time, but free space that has risen enough starts it at once`() {
+        val need = 280_000_000L
+        val retryAt = 10_000_000L
+        // No wait recorded, or the time has come.
+        assertTrue(OfflineMapRules.mayTry(5, 0, 0, 0))
+        assertTrue(OfflineMapRules.mayTry(retryAt, retryAt, need, 0))
+        assertTrue(OfflineMapRules.mayTry(retryAt + 1, retryAt, need, 0))
+        // Waiting, still too little space.
+        assertFalse(OfflineMapRules.mayTry(retryAt - 1_000, retryAt, need, need - 1))
+        // Waiting, but it fits now.
+        assertTrue(OfflineMapRules.mayTry(retryAt - 1_000, retryAt, need, need))
+        // Another failure (no need recorded): free space says nothing, it waits.
+        assertFalse(OfflineMapRules.mayTry(retryAt - 1_000, retryAt, 0, Long.MAX_VALUE))
+        // A clock that went far backwards counts as due.
+        val farBack = retryAt - OfflineMapRules.RETRY_AFTER_NO_SPACE_MS - 1
+        assertTrue(OfflineMapRules.mayTry(farBack, retryAt, need, 0))
+    }
+
+    @Test
+    fun `the no space line is logged at most once per 6 hours`() {
+        val h = 3600_000L
+        assertTrue(OfflineMapRules.shouldLogNoSpace(0, 1_000))
+        assertFalse(OfflineMapRules.shouldLogNoSpace(100 * h, 100 * h + 6 * h - 1))
+        assertTrue(OfflineMapRules.shouldLogNoSpace(100 * h, 100 * h + 6 * h))
+        assertTrue(OfflineMapRules.shouldLogNoSpace(100 * h, 50 * h)) // clock went backwards
+    }
+
+    @Test
+    fun `the subtitle for too little space`() {
+        assertEquals("On · needs 280 MB free (120 MB free)", dev.nimrag.app.model.OfflineMapText.noSpace(280_000_000, 120_000_000))
+        // The need rounds up, the free space down.
+        assertEquals("On · needs 288 MB free (119 MB free)", dev.nimrag.app.model.OfflineMapText.noSpace(287_100_001, 119_999_999))
+        assertEquals("On · needs 280 MB free (0 MB free)", dev.nimrag.app.model.OfflineMapText.noSpace(280_000_000, -5))
     }
 }

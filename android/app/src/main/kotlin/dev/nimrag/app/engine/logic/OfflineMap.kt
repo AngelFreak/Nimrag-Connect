@@ -40,8 +40,36 @@ object OfflineMapRules {
     /** The server is asked at most this often (plus when the switch is turned on, and to finish a part). */
     const val CHECK_EVERY_MS = 24L * 3600_000L
 
-    /** After a failed check or download, wait this long (a network change tries at once). */
+    /** After a failed check or download, wait this long. Never tried more often than this, a network change included. */
     const val RETRY_AFTER_FAILURE_MS = 15L * 60_000L
+
+    /**
+     * After "not enough free space" the same check would fail the same way (and log the same
+     * line), so it waits this long. Turning the switch off and on starts at once, and so does free
+     * space that has risen enough (see [mayTry]).
+     */
+    const val RETRY_AFTER_NO_SPACE_MS = 6L * 3600_000L
+
+    /** How long to wait after [outcome] (only the two failures wait). */
+    fun retryDelayMs(outcome: MapOutcome): Long = when (outcome) {
+        is MapOutcome.NoSpace -> RETRY_AFTER_NO_SPACE_MS
+        else -> RETRY_AFTER_FAILURE_MS
+    }
+
+    /**
+     * Whether a try may start now. [retryAtMs] is when the last failure said to try again (0 =
+     * none); a clock that went backwards counts as due. Before that time only free space that has
+     * grown to [needBytes] (what the last "no space" failure asked for, 0 = it was another failure)
+     * starts it early.
+     */
+    fun mayTry(nowMs: Long, retryAtMs: Long, needBytes: Long, freeBytes: Long): Boolean {
+        if (retryAtMs <= 0L || nowMs >= retryAtMs || nowMs < retryAtMs - RETRY_AFTER_NO_SPACE_MS) return true
+        return needBytes > 0L && freeBytes >= needBytes
+    }
+
+    /** The "no space" failure goes to the log at most once per [RETRY_AFTER_NO_SPACE_MS] (0 = never logged). */
+    fun shouldLogNoSpace(lastLoggedMs: Long, nowMs: Long): Boolean =
+        lastLoggedMs <= 0L || nowMs < lastLoggedMs || nowMs - lastLoggedMs >= RETRY_AFTER_NO_SPACE_MS
 
     /** Never fill the phone: a download needs this much free space beyond the file itself. */
     const val FREE_SPACE_MARGIN = 200L * 1024 * 1024
@@ -186,6 +214,16 @@ interface MapHttp {
     fun get(url: String, token: String, from: Long, ifRange: String?): MapDownload
 }
 
+/**
+ * Free bytes on the volume of [dir]. The folder may not exist yet (it is made at the first
+ * download) and `usableSpace` of a missing path is 0, so the nearest folder that exists answers.
+ */
+internal fun freeSpaceOf(dir: File): Long {
+    var d: File? = dir
+    while (d != null && !d.exists()) d = d.parentFile
+    return d?.usableSpace ?: 0L
+}
+
 /** How one run of [MapCopy.sync] ended. */
 sealed interface MapOutcome {
     /** The copy is the server's current file ([bytes] on disk). */
@@ -195,6 +233,9 @@ sealed interface MapOutcome {
 
     /** The network or the switch changed: the part is kept for later. */
     data object Stopped : MapOutcome
+
+    /** Not enough free space: [needBytes] (the file and the margin) against [freeBytes] now. */
+    data class NoSpace(val needBytes: Long, val freeBytes: Long) : MapOutcome
 
     /** [reason] is a fixed phrase. [unreachable]: the server could not be reached at all. */
     data class Failed(val reason: String, val unreachable: Boolean = false) : MapOutcome
@@ -210,7 +251,7 @@ sealed interface MapOutcome {
 class MapCopy(
     private val dir: File,
     private val http: MapHttp,
-    private val freeBytes: () -> Long = { dir.usableSpace },
+    private val freeBytes: () -> Long = { freeSpaceOf(dir) },
     /** Called with (bytes done, total) while a download runs. */
     private val onProgress: (Long, Long) -> Unit = { _, _ -> },
     /** Asked between chunks: true ends the download and keeps the part. */
@@ -223,6 +264,9 @@ class MapCopy(
 
     /** The whole copy on the phone, if there is one. */
     fun have(): StoredMap? = stored(file, meta)
+
+    /** Free space where the map goes now. */
+    fun freeSpace(): Long = freeBytes()
 
     /** Bytes of an unfinished download (0 = none). */
     fun partBytes(): Long = part.takeIf { it.isFile }?.length() ?: 0L
@@ -266,7 +310,9 @@ class MapCopy(
     }
 
     private fun download(url: String, token: String, remote: MapVersion, from: Long): MapOutcome {
-        if (freeBytes() < remote.size - from + OfflineMapRules.FREE_SPACE_MARGIN) return MapOutcome.Failed("Not enough free space on the phone")
+        val need = remote.size - from + OfflineMapRules.FREE_SPACE_MARGIN
+        val free = freeBytes()
+        if (free < need) return MapOutcome.NoSpace(need, free)
         dir.mkdirs()
         return try {
             http.get(url, token, from, if (from > 0L) OfflineMapRules.validator(remote) else null).use { reply ->
@@ -295,7 +341,9 @@ class MapCopy(
                 // Either way it starts over, with the identity this answer carries.
                 val size = reply.contentLength
                 if (size <= 0L) return MapOutcome.Failed("The server gave no size for the map")
-                if (freeBytes() < size + OfflineMapRules.FREE_SPACE_MARGIN) return MapOutcome.Failed("Not enough free space on the phone")
+                val need = size + OfflineMapRules.FREE_SPACE_MARGIN
+                val free = freeBytes()
+                if (free < need) return MapOutcome.NoSpace(need, free)
                 version = MapVersion(size, reply.etag, reply.lastModified)
                 append = false
             }

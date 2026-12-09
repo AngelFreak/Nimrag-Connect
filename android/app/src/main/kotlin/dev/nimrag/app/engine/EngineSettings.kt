@@ -81,6 +81,21 @@ class EngineSettings(context: Context) {
         get() = prefs.getBoolean(MAP_NO_MAP, false)
         set(value) = prefs.edit().putBoolean(MAP_NO_MAP, value).apply()
 
+    /** After a failed map check or download: no new try before this time (unix ms); 0 = none. */
+    var mapRetryAtMs: Long
+        get() = prefs.getLong(MAP_RETRY_AT, 0L)
+        set(value) = prefs.edit().putLong(MAP_RETRY_AT, value).apply()
+
+    /** The free space the last "not enough free space" failure asked for (bytes); 0 = the last failure was another one. */
+    var mapNeedBytes: Long
+        get() = prefs.getLong(MAP_NEED, 0L)
+        set(value) = prefs.edit().putLong(MAP_NEED, value).apply()
+
+    /** When the "not enough free space" line was last written to the log (unix ms); 0 = never. */
+    var mapSpaceLoggedAtMs: Long
+        get() = prefs.getLong(MAP_SPACE_LOGGED, 0L)
+        set(value) = prefs.edit().putLong(MAP_SPACE_LOGGED, value).apply()
+
     var autoSyncMinutes: Int
         get() = prefs.getInt(AUTO_SYNC, DEFAULT_AUTO_SYNC_MINUTES)
         set(value) = prefs.edit().putInt(AUTO_SYNC, value).apply()
@@ -247,6 +262,9 @@ class EngineSettings(context: Context) {
         const val OFFLINE_MAP = "offline_map"
         const val MAP_CHECKED = "offline_map_checked_at"
         const val MAP_NO_MAP = "offline_map_no_map"
+        const val MAP_RETRY_AT = "offline_map_retry_at"
+        const val MAP_NEED = "offline_map_need_bytes"
+        const val MAP_SPACE_LOGGED = "offline_map_space_logged_at"
 
         /** Applies to everyone who never changed the interval (the preference is simply absent). */
         const val DEFAULT_AUTO_SYNC_MINUTES = 15

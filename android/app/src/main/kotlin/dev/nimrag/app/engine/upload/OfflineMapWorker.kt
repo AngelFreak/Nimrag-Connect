@@ -13,6 +13,7 @@ import dev.nimrag.app.engine.logic.UploadPolicy
 import dev.nimrag.app.engine.store.EngineLog
 import dev.nimrag.app.engine.store.NetworkProbe
 import dev.nimrag.app.model.OfflineMapPhase
+import dev.nimrag.app.model.OfflineMapText
 import dev.nimrag.app.model.OfflineMapStatus
 import java.io.File
 import java.util.concurrent.Semaphore
@@ -46,9 +47,6 @@ class OfflineMapWorker(
     private var started = false
     private val networkFilter = NetworkChangeFilter()
 
-    /** Worker thread: no new attempt before this time after a failure (a network change clears it). */
-    @Volatile private var retryAtMs = 0L
-
     @Volatile private var lastPercent = -1
 
     fun start() {
@@ -81,7 +79,7 @@ class OfflineMapWorker(
         if (settings.offlineMap) {
             settings.mapCheckedAtMs = 0L
             settings.mapNoMap = false
-            retryAtMs = 0L
+            clearRetry()
         } else {
             abort() // a running download ends; the next pass removes the copy
         }
@@ -102,7 +100,7 @@ class OfflineMapWorker(
 
     private fun changed(info: UploadPolicy.NetworkInfo?) {
         if (!networkFilter.shouldWake(info)) return
-        retryAtMs = 0L
+        // A failure's wait is kept (never tried more often than every 15 min, see OfflineMapRules).
         if (!OfflineMapRules.networkAllows(info)) abort()
         wake()
     }
@@ -148,8 +146,10 @@ class OfflineMapWorker(
             OfflineMapRules.Plan.Check -> Unit
         }
         if (base == null || token == null) return IDLE_MS
-        if (now < retryAtMs) {
+        val retryAtMs = settings.mapRetryAtMs
+        if (!OfflineMapRules.mayTry(now, retryAtMs, settings.mapNeedBytes, copy.freeSpace())) {
             publish(idleStatus(copy, null))
+            // Woken at least hourly, so free space that has risen is noticed.
             return (retryAtMs - now).coerceIn(1_000L, IDLE_MS)
         }
         lastPercent = -1
@@ -158,12 +158,14 @@ class OfflineMapWorker(
             is MapOutcome.Ready -> {
                 settings.mapCheckedAtMs = clock()
                 settings.mapNoMap = false
+                clearRetry()
                 if (result.downloaded) log.info("Offline map: the map is on this phone (${megabytes(result.bytes)})")
                 publish(OfflineMapStatus(OfflineMapPhase.Ready, bytes = result.bytes))
             }
             MapOutcome.NoMap -> {
                 settings.mapCheckedAtMs = clock()
                 settings.mapNoMap = true
+                clearRetry()
                 log.info("Offline map: the server has no map")
                 publish(OfflineMapStatus(OfflineMapPhase.NoMapOnServer, bytes = copy.haveBytes()))
             }
@@ -172,8 +174,21 @@ class OfflineMapWorker(
                 publish(idleStatus(copy, null))
                 return STOPPED_RECHECK_MS
             }
+            is MapOutcome.NoSpace -> {
+                val at = clock()
+                settings.mapRetryAtMs = at + OfflineMapRules.retryDelayMs(result)
+                settings.mapNeedBytes = result.needBytes
+                if (OfflineMapRules.shouldLogNoSpace(settings.mapSpaceLoggedAtMs, at)) {
+                    settings.mapSpaceLoggedAtMs = at
+                    log.warn("Offline map: ${OfflineMapText.noSpace(result.needBytes, result.freeBytes)}")
+                }
+                publish(idleStatus(copy, null))
+                // Woken hourly: free space that has risen starts the copy (see mayTry).
+                return IDLE_MS
+            }
             is MapOutcome.Failed -> {
-                retryAtMs = clock() + OfflineMapRules.RETRY_AFTER_FAILURE_MS
+                settings.mapRetryAtMs = clock() + OfflineMapRules.retryDelayMs(result)
+                settings.mapNeedBytes = 0L
                 log.warn("Offline map: ${result.reason}")
                 publish(idleStatus(copy, null))
                 return OfflineMapRules.RETRY_AFTER_FAILURE_MS
@@ -190,6 +205,8 @@ class OfflineMapWorker(
             have > 0L -> OfflineMapStatus(OfflineMapPhase.Ready, bytes = have)
             why == OfflineMapRules.Wait.NotSignedIn -> OfflineMapStatus(OfflineMapPhase.WaitsForSignIn)
             why == OfflineMapRules.Wait.NeedsWifi -> OfflineMapStatus(OfflineMapPhase.WaitsForWifi)
+            settings.mapNeedBytes > 0L && clock() < settings.mapRetryAtMs ->
+                OfflineMapStatus(OfflineMapPhase.NoSpace, needBytes = settings.mapNeedBytes, freeBytes = copy.freeSpace())
             else -> OfflineMapStatus(OfflineMapPhase.Pending)
         }
     }
@@ -212,6 +229,11 @@ class OfflineMapWorker(
         } catch (e: Exception) {
             log.error("Could not publish the offline map state: ${e.javaClass.simpleName}")
         }
+    }
+
+    private fun clearRetry() {
+        settings.mapRetryAtMs = 0L
+        settings.mapNeedBytes = 0L
     }
 
     private fun megabytes(bytes: Long) = "${(bytes + 500_000L) / 1_000_000L} MB"
