@@ -13,8 +13,10 @@ import dev.nimrag.app.engine.auth.logic.DeviceName
 import dev.nimrag.app.engine.auth.logic.HttpUrlTransport
 import dev.nimrag.app.engine.auth.logic.LoginForm
 import dev.nimrag.app.engine.auth.logic.LoginResult
+import dev.nimrag.app.engine.auth.logic.Probe
 import dev.nimrag.app.engine.auth.logic.SessionCookie
 import dev.nimrag.app.engine.auth.logic.SessionResult
+import dev.nimrag.app.engine.logic.Reachability
 import dev.nimrag.app.engine.logic.UploadPolicy
 import dev.nimrag.app.engine.store.EngineLog
 import dev.nimrag.app.model.AccountController
@@ -47,9 +49,11 @@ class AccountManager(
     private val vault: SecretVault,
     private val web: WebSession,
     private val log: EngineLog,
+    /** The probe tells it whether the server answered (the screen and the duties read it). */
+    private val reachability: Reachability? = null,
     /** The server address, token or sign-in changed: publish settings and wake the uploader. */
     private val onUploadCredentialsChanged: () -> Unit,
-    private val api: AuthApi = AuthApi(HttpUrlTransport(), probeHttp = HttpUrlTransport(PROBE_TIMEOUT_MS)),
+    private val api: AuthApi = AuthApi(HttpUrlTransport(), probeHttp = HttpUrlTransport(PROBE_TIMEOUT_MS, bounded = true)),
     private val deviceName: String = DeviceName.of(Build.MODEL),
 ) : AccountController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -77,6 +81,9 @@ class AccountManager(
                     return@withLock
                 }
                 val result = api.probe(base, web.current(base))
+                // Whatever the answer was, a failure to get one is not a reason to forget the person:
+                // AuthMachine keeps working offline at launch (see Probe.Unreachable there).
+                if (result == Probe.Unreachable) reachability?.reportFailure() else reachability?.reportSuccess()
                 move(AuthMachine.Event.Probed(result))
                 refreshBiometric()
             }
@@ -284,7 +291,8 @@ class AccountManager(
     }
 
     private companion object {
-        const val PROBE_TIMEOUT_MS = 6_000
+        /** The whole probe (lookup, connect, answer) gets this long; then the phone works from its own copy. */
+        const val PROBE_TIMEOUT_MS = 2_500
         const val PROBE_MIN_GAP_MS = 30_000L
     }
 }

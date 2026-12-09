@@ -85,6 +85,17 @@ class WatchEngine(private val hub: Hub) : WatchController {
 
     override fun webMode(): WebMode = hub.settings.webMode
 
+    override fun serverDown(): Boolean = hub.reachability.serverDown()
+
+    override suspend fun checkServer(): Boolean = withContext(Dispatchers.IO) {
+        val base = UploadPolicy.normalizeServerUrl(hub.settings.serverUrl) ?: return@withContext true
+        hub.serverHealth.check(base)
+    }
+
+    override fun logServerNotReachable() {
+        hub.log.info("Server not reachable; showing this phone's copy")
+    }
+
     /**
      * Process start, boot, the companion presence service: run the service when a watch is
      * remembered. Since Android 12 a background start can be refused (the process was killed

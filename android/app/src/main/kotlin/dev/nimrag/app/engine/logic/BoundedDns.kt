@@ -52,7 +52,7 @@ object BoundedDns {
         val started = nanoTime()
         resolve(host, connectMs.toLong(), lookup)
         val usedMs = (nanoTime() - started) / 1_000_000L
-        return (connectMs - usedMs).coerceIn(MIN_CONNECT_MS.toLong(), connectMs.toLong()).toInt()
+        return (connectMs - usedMs).coerceIn(minOf(MIN_CONNECT_MS, connectMs).toLong(), connectMs.toLong()).toInt()
     }
 
     private const val MIN_CONNECT_MS = 500

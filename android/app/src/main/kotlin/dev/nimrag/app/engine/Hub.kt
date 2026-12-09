@@ -20,6 +20,7 @@ import dev.nimrag.app.engine.gps.GpsAssist
 import dev.nimrag.app.engine.local.LocalServerFactory
 import dev.nimrag.app.engine.local.LocalServerHost
 import dev.nimrag.app.engine.logic.Reachability
+import dev.nimrag.app.engine.logic.ServerHealth
 import dev.nimrag.app.engine.phone.NimragNotificationListener
 import dev.nimrag.app.engine.phone.PhoneBridge
 import dev.nimrag.app.engine.phone.WeatherBridge
@@ -65,6 +66,9 @@ class Hub(val app: Application) {
 
     /** Whether the Nimrag server is worth asking now; every client of the server reports to it. */
     val reachability = Reachability(System::currentTimeMillis, network::current)
+
+    /** The screen's check of the server (`GET /api/health`, 2.5 s in total). */
+    val serverHealth = ServerHealth(reachability)
 
     val uploader: UploadWorker = UploadWorker(
         network = network,
@@ -124,6 +128,7 @@ class Hub(val app: Application) {
         vault = SecretVault(app, app.getSharedPreferences("account_vault", Context.MODE_PRIVATE)),
         web = WebSession(app),
         log = log,
+        reachability = reachability,
         onUploadCredentialsChanged = {
             update { it.copy(settings = settings.toState()) }
             uploader.onSettingsChanged()

@@ -100,4 +100,70 @@ class WebSourcePolicyTest {
         assertEquals(false, back(pending = 1))
         assertEquals(false, back(stuck = true))
     }
+
+    private fun chooseWith(serverDown: Boolean = false, check: ServerCheck = ServerCheck.Unknown, auth: AuthPhase = AuthPhase.SignedIn) =
+        WebSourcePolicy.choose(WebMode.Auto, true, true, true, false, 0, auth, serverDown, check)
+
+    @Test
+    fun anEngineThatSawTheServerFailChoosesThePhoneWithoutWaitingForTheCheck() {
+        assertEquals(WebSource.Local, chooseWith(serverDown = true))
+        // Even while the first check of the session is still running: no "Checking" screen.
+        assertEquals(WebSource.Local, chooseWith(serverDown = true, auth = AuthPhase.Starting))
+        assertEquals(WebSource.Local, chooseWith(serverDown = true, auth = AuthPhase.SignedOut))
+    }
+
+    @Test
+    fun aFailedCheckChoosesThePhoneAnOkOrUnknownOneDoesNot() {
+        assertEquals(WebSource.Local, chooseWith(check = ServerCheck.Failed))
+        assertEquals(WebSource.Remote, chooseWith(check = ServerCheck.Ok))
+        assertEquals(WebSource.Remote, chooseWith(check = ServerCheck.Unknown))
+        assertEquals(WebSource.Checking, chooseWith(check = ServerCheck.Ok, auth = AuthPhase.Starting))
+    }
+
+    @Test
+    fun theOverridesIgnoreTheCheck() {
+        assertEquals(WebSource.Remote, WebSourcePolicy.choose(WebMode.Remote, true, true, true, false, 0, AuthPhase.SignedIn, true, ServerCheck.Failed))
+        assertEquals(WebSource.Local, WebSourcePolicy.choose(WebMode.Local, true, true, true, false, 0, AuthPhase.SignedIn, false, ServerCheck.Ok))
+        // A public build has no copy to fall back on.
+        assertEquals(WebSource.Remote, WebSourcePolicy.choose(WebMode.Auto, false, true, true, false, 0, AuthPhase.SignedIn, true, ServerCheck.Failed))
+    }
+
+    @Test
+    fun theServerComesBackOnlyAfterAnOkCheck() {
+        fun back(check: ServerCheck) = WebSourcePolicy.backToServerOnResume(true, true, true, 0, false, check)
+        assertEquals(true, back(ServerCheck.Ok))
+        assertEquals(false, back(ServerCheck.Failed))
+        assertEquals(false, back(ServerCheck.Unknown))
+    }
+
+    @Test
+    fun theCheckRunsOnlyWhenItCanChangeTheChoice() {
+        fun should(mode: WebMode = WebMode.Auto, local: Boolean = true, remote: Boolean = true, online: Boolean = true) =
+            WebSourcePolicy.shouldCheckServer(mode, local, remote, online)
+        assertEquals(true, should())
+        assertEquals(false, should(mode = WebMode.Local))
+        assertEquals(false, should(mode = WebMode.Remote))
+        assertEquals(false, should(local = false))
+        assertEquals(false, should(remote = false))
+        assertEquals(false, should(online = false))
+    }
+
+    @Test
+    fun theCheckIsThrottledToEvery30Seconds() {
+        assertEquals(true, WebSourcePolicy.checkDue(0L, 1_000L))
+        assertEquals(false, WebSourcePolicy.checkDue(10_000L, 39_999L))
+        assertEquals(true, WebSourcePolicy.checkDue(10_000L, 40_000L))
+        assertEquals(true, WebSourcePolicy.checkDue(50_000L, 10_000L)) // clock went backwards
+    }
+
+    @Test
+    fun theSwitchIsNotedOnceWhenTheServerDidNotAnswer() {
+        fun noted(onLocal: Boolean = true, already: Boolean = false, down: Boolean = false, check: ServerCheck = ServerCheck.Unknown) =
+            WebSourcePolicy.serverNotAnswering(onLocal, already, down, check)
+        assertEquals(true, noted(down = true))
+        assertEquals(true, noted(check = ServerCheck.Failed))
+        assertEquals(false, noted(already = true, down = true))
+        assertEquals(false, noted(onLocal = false, down = true))
+        assertEquals(false, noted(check = ServerCheck.Ok))
+    }
 }

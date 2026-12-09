@@ -365,6 +365,18 @@ interface WatchController {
     /** How to reach the server inside the app, once [AppState.localWebPort] is set. */
     fun localWeb(): LocalWeb? = null
 
+    /** The engine saw the server fail to answer in the last minute (see `Reachability`). */
+    fun serverDown(): Boolean = false
+
+    /**
+     * Asks the server whether it answers right now (`GET /api/health`, 2.5 s in total) and tells
+     * the engine the result. True when it answers (or there is no server address to ask). Off the main thread.
+     */
+    suspend fun checkServer(): Boolean = true
+
+    /** The screen switched to the phone's copy because the server did not answer: one line in the log, no address. */
+    fun logServerNotReachable() {}
+
     /** Which web source the owner chose (debug override of the automatic rule). */
     fun webMode(): WebMode = WebMode.Auto
 }

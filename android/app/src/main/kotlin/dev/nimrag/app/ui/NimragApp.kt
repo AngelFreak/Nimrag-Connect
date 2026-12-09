@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -71,6 +72,7 @@ import dev.nimrag.app.ui.shell.logic.BridgeStatus
 import dev.nimrag.app.ui.shell.logic.MainTab
 import dev.nimrag.app.ui.shell.logic.RouteTabs
 import dev.nimrag.app.ui.shell.logic.NavStyle
+import dev.nimrag.app.ui.shell.logic.ServerCheck
 import dev.nimrag.app.ui.shell.logic.ServerOrigin
 import dev.nimrag.app.ui.shell.logic.ShellChrome
 import dev.nimrag.app.ui.shell.logic.ShellNav
@@ -132,6 +134,11 @@ internal fun NimragShell(
     // open only when uploads get stuck (switchToLocalNow) or on resume (backToServerOnResume).
     val localWeb = remember(state.localWebPort) { if (state.localWebPort != null) controller.localWeb() else null }
     var remoteFailed by remember { mutableStateOf(false) }
+    // What the screen's own check of the server (`GET /api/health`, 2.5 s) found last, and when one last started.
+    var serverCheck by remember { mutableStateOf(ServerCheck.Unknown) }
+    var lastCheckStartMs by remember { mutableLongStateOf(0L) }
+    // Bumped to ask the server again (see the effect below).
+    var checkTick by remember { mutableIntStateOf(0) }
     var forceRemote by remember { mutableStateOf(false) }
     // Bumped to make the source be chosen again (see backToServerOnResume).
     var sourceCheck by remember { mutableIntStateOf(0) }
@@ -141,7 +148,7 @@ internal fun NimragShell(
     // The account decides whether the server's web app may be shown at all: without a live session
     // the answer is the native sign-in or unlock screen, never the web app's own login page.
     val account by controller.account.state.collectAsStateWithLifecycle()
-    val source = remember(localWeb, rawServerUrl, remoteFailed, forceRemote, account.phase, sourceCheck) {
+    val source = remember(localWeb, rawServerUrl, remoteFailed, forceRemote, account.phase, sourceCheck, serverCheck) {
         if (forceRemote) {
             WebSourcePolicy.remoteFor(account.phase)
         } else {
@@ -153,6 +160,9 @@ internal fun NimragShell(
                 remoteFailed = remoteFailed,
                 pendingUploads = waitingForServer,
                 auth = account.phase,
+                // Read when the source is chosen: the engine (or the session probe) saw the server fail in the last minute.
+                serverDown = controller.serverDown(),
+                check = serverCheck,
             )
         }
     }
@@ -183,7 +193,36 @@ internal fun NimragShell(
     LaunchedEffect(account.sessionEpoch) { webState.reloadForSession(account.sessionEpoch) }
     // The server did not answer and the phone has a copy: switch to it for the rest of this run.
     LaunchedEffect(webState.unreachable, localWeb) {
-        if (webState.unreachable && localWeb != null && !onLocal && !forceRemote) remoteFailed = true
+        if (webState.unreachable && localWeb != null && !onLocal && !forceRemote) {
+            remoteFailed = true
+            controller.logServerNotReachable()
+        }
+    }
+    // The server did not answer (the engine saw it fail, or the check did) and the phone's copy is
+    // showing: keep it for this run, and say so once.
+    val onlineNow = isOnline(context)
+    LaunchedEffect(onLocal, remoteFailed, serverCheck, account.phase) {
+        if (onlineNow && !forceRemote && WebSourcePolicy.serverNotAnswering(onLocal, remoteFailed, controller.serverDown(), serverCheck)) {
+            remoteFailed = true
+            controller.logServerNotReachable()
+        }
+    }
+    // Ask the server whether it answers: when the app opens or comes back (at most every 30 s) and
+    // when the phone's copy becomes ready. A failure puts the phone's copy on screen at once (via [serverCheck] in the source choice).
+    val latestOnLocal by rememberUpdatedState(onLocal)
+    val latestWaiting by rememberUpdatedState(waitingForServer)
+    val latestStuck by rememberUpdatedState(state.uploads.lastError != null || state.uploads.waitingForNetwork)
+    LaunchedEffect(checkTick, localWeb, remoteTarget) {
+        if (!WebSourcePolicy.shouldCheckServer(controller.webMode(), localWeb != null, remoteTarget != null, isOnline(context))) return@LaunchedEffect
+        lastCheckStartMs = System.currentTimeMillis()
+        val answered = controller.checkServer()
+        serverCheck = if (answered) ServerCheck.Ok else ServerCheck.Failed
+        // Back on the phone's copy and the server is back, with everything uploaded: the server again.
+        if (answered && WebSourcePolicy.backToServerOnResume(latestOnLocal, true, true, latestWaiting, latestStuck, ServerCheck.Ok)) {
+            remoteFailed = false
+            forceRemote = false
+            sourceCheck++
+        }
     }
     // Files wait on the phone and uploads fail: the server's page cannot show them (and the
     // service worker keeps that page loading, so `unreachable` never comes). Switch now.
@@ -203,12 +242,15 @@ internal fun NimragShell(
         // Is the session still good? (Throttled in the account; the first check runs at start.)
         controller.account.checkSession()
         webState.onResume()
-        // Everything reached the server again: it has the whole history, so it shows again.
-        if (WebSourcePolicy.backToServerOnResume(onLocal, remoteTarget != null, isOnline(context), waitingForServer, uploadsStuck)) {
+        // Everything reached the server again and it answered the last check: it has the whole
+        // history, so it shows again. (A fresh check below decides the same when it finishes.)
+        if (WebSourcePolicy.backToServerOnResume(onLocal, remoteTarget != null, isOnline(context), waitingForServer, uploadsStuck, serverCheck)) {
             remoteFailed = false
             forceRemote = false
             sourceCheck++
         }
+        // Ask the server again (its answer brings the server's page back or keeps the copy, see above).
+        if (WebSourcePolicy.checkDue(lastCheckStartMs, System.currentTimeMillis())) checkTick++
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         webState.onPause()

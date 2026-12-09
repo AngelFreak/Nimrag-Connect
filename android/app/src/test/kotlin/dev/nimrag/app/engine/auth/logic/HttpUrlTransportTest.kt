@@ -103,6 +103,39 @@ class HttpUrlTransportTest {
     }
 
     @Test
+    fun aBoundedExchangeGivesUpWhenTheLookupHangs() {
+        val t0 = System.nanoTime()
+        val e = assertThrows(java.net.UnknownHostException::class.java) {
+            HttpUrlTransport(300, bounded = true, lookup = { Thread.sleep(5_000); InetAddress.getLoopbackAddress() })
+                .send(HttpRequest("GET", "http://server.invalid/api/health"))
+        }
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue(ms < 1_000, "took $ms ms")
+        assertTrue(e is IOException)
+    }
+
+    @Test
+    fun aBoundedExchangeGivesUpWhenTheServerAcceptsButNeverAnswers() {
+        val hang = java.net.ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        try {
+            val t0 = System.nanoTime()
+            assertThrows(IOException::class.java) {
+                HttpUrlTransport(300, bounded = true).send(HttpRequest("GET", "http://127.0.0.1:${hang.localPort}/api/health"))
+            }
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            assertTrue(ms < 1_000, "took $ms ms")
+        } finally {
+            hang.close()
+        }
+    }
+
+    @Test
+    fun aBoundedExchangeStillWorksWhenTheServerAnswers() {
+        val reply = HttpUrlTransport(2_000, bounded = true).send(HttpRequest("GET", "$base/redirect"))
+        assertEquals(302, reply.status)
+    }
+
+    @Test
     fun theWholeLoginFlowWorksOverRealHttp() {
         val api = AuthApi(HttpUrlTransport())
         val grant = (api.login(base, "anna", "pw", "123456", "Pixel 8a") as LoginResult.Success).grant

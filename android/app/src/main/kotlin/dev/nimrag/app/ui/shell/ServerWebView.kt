@@ -46,6 +46,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.nimrag.app.engine.local.LocalWeb
+import dev.nimrag.app.engine.logic.ReachabilityRules
+import dev.nimrag.app.engine.store.NetworkProbe
 import dev.nimrag.app.model.WatchController
 import dev.nimrag.app.ui.shell.logic.BridgeScripts
 import dev.nimrag.app.ui.shell.logic.BridgeStatus
@@ -432,11 +434,12 @@ private fun startDownload(
 private fun cacheModeFor(context: Context): Int =
     if (isOnline(context)) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
 
-internal fun isOnline(context: Context): Boolean {
-    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
-    val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-}
+/**
+ * The same rule as the engine ([ReachabilityRules.networkUsable]): Internet that Android has
+ * validated, or a VPN (the tailnet) over a validated network. Internet alone is not enough: a
+ * network without a way out still has the capability.
+ */
+internal fun isOnline(context: Context): Boolean = ReachabilityRules.networkUsable(NetworkProbe(context).current())
 
 /** Calls [onChange] on the main thread when the default network appears or goes; returns the stop function. */
 private fun watchNetwork(context: Context, onChange: (online: Boolean) -> Unit): () -> Unit {
