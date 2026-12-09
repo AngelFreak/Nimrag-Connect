@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { DevicesResponse } from '../api/generated';
-import { Button, Card, Chip, DetailsIcon, ErrorState, FilesIcon, PhoneIcon, SampleDataChip, ServerIcon, SettingsGroup, SettingsRow, Skeleton, StatusBanner, TopBar, Unavailable, useSync, WatchIcon } from '../components';
+import { useMe } from '../account/queries';
+import { BatteryIcon, Button, Card, Chip, DetailsIcon, ErrorState, FilesIcon, PhoneIcon, SampleDataChip, ServerIcon, SettingsGroup, SettingsRow, Skeleton, StatusBanner, TopBar, Unavailable, useSync, WatchIcon } from '../components';
+import { addDays, todayIn } from '../lib/dates';
 import { fmtInt, isMissing } from '../lib/format';
 import { useNativeStatus, usePageTitle } from '../lib/hooks';
 import type { LinkState } from '../native';
@@ -10,7 +12,9 @@ import { errorMessage } from './system/errors';
 import { useTokens } from './system/queries';
 import { fmtBytes } from './today/format';
 import { useDevices, useStorage } from './today/queries';
+import { batteryRowValue } from './watch/battery';
 import { fmtAgo, isStale } from './watch/format';
+import { useBattery } from './watch/queries';
 
 // GET /api/devices and GET /api/storage (what the server knows) plus the app bridge (what the phone
 // knows: the link to the watch, and the Sync now button). Inside the Android app the Watch tab is native;
@@ -95,6 +99,9 @@ export function WatchPage() {
   const storage = useStorage(true);
   const tokens = useTokens();
   const { link } = useNativeStatus();
+  const me = useMe();
+  const today = todayIn(me.data?.timezone);
+  const battery = useBattery(addDays(today, -6), today);
   const s = storage.data;
   const sample = devices.data?.sample ?? s?.sample;
   const problems = (s?.parsed_partial ?? 0) + (s?.parsed_error ?? 0);
@@ -122,6 +129,13 @@ export function WatchPage() {
 
           <div className="watch-page__side">
             <SettingsGroup title="Sync">
+              <SettingsRow
+                icon={<BatteryIcon />}
+                tone="energy"
+                title="Battery"
+                value={battery.data ? (batteryRowValue(battery.data.stats.latest?.percent, battery.data.stats.per_day_between_activities) ?? 'No readings yet') : battery.isError ? 'Could not load' : undefined}
+                to="/devices/battery"
+              />
               <SettingsRow icon={<PhoneIcon />} tone="sleep" title="Phones" value={tokens.data ? phonesSummary(tokens.data.tokens) : tokens.isError ? 'Could not load' : undefined} to="/profile/phones" />
             </SettingsGroup>
 

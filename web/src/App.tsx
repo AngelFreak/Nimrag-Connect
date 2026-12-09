@@ -16,6 +16,7 @@ import { GalleryPage } from './pages/GalleryPage';
 import { HealthPage } from './pages/HealthPage';
 import { HealthStatusPage } from './pages/HealthStatusPage';
 import { HrvPage } from './pages/HrvPage';
+import { BatteryPage } from './pages/watch/BatteryPage';
 import { LoginPage } from './pages/LoginPage';
 import { MetricPage } from './pages/MetricPage';
 import { MovementPage } from './pages/MovementPage';
@@ -134,6 +135,7 @@ export function App() {
           <Route path="workouts/new" element={<WorkoutPage />} />
           <Route path="workouts/:id" element={<WorkoutPage />} />
           <Route path="devices" element={<WatchPage />} />
+          <Route path="devices/battery" element={<BatteryPage />} />
           <Route path="devices/details" element={<WatchDetailsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

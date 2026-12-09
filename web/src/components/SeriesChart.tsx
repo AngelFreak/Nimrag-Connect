@@ -102,6 +102,24 @@ export interface XLabel {
   text: string;
 }
 
+/** Full-height strips behind the lines, one per `[from, to]` in x units (activities on a time chart). */
+export type Shades = [number, number][];
+
+function drawShades(u: uPlot, shades: Shades, palette: Palette) {
+  const ctx = u.ctx;
+  ctx.save();
+  ctx.fillStyle = palette.band;
+  for (const [a, b] of shades) {
+    const left = Math.max(u.bbox.left, u.valToPos(a, 'x', true));
+    const right = Math.min(u.bbox.left + u.bbox.width, u.valToPos(b, 'x', true));
+    // A very short stretch is still drawn as a thin strip.
+    const width = Math.max(right - left, Math.max(1, uPlot.pxRatio));
+    if (right < u.bbox.left || left > u.bbox.left + u.bbox.width) continue;
+    ctx.fillRect(left, u.bbox.top, width, u.bbox.height);
+  }
+  ctx.restore();
+}
+
 /** A dashed line across the plot at `value` with a short label ("Avg: 4:36 /km"). */
 export interface RefLine {
   value: number;
@@ -147,6 +165,8 @@ interface SeriesChartProps {
   refLine?: RefLine;
   /** Turn the value axis upside down: the lowest value on top (pace, where faster is lower). Area fills then reach the bottom. */
   yReverse?: boolean;
+  /** Strips behind the lines marking stretches of x (an activity on the battery chart). */
+  shades?: Shades;
   /**
    * A pointer line shared with the other charts of the same `group` (they must have the same samples):
    * hovering or tapping one draws the line on all of them and writes the nearest sample to `store`.
@@ -258,15 +278,15 @@ function hasData(series: ChartSeries[]): boolean {
 }
 
 /** Line chart on uPlot with an accessible name and a text summary. */
-export function SeriesChart({ label, summary, x, series, height = 90, time = false, band, yRange, xRange, summaryVisible = false, emptyText, axes = 'y', xLabels, yUnit = 'int', sparkline = false, refLine, yReverse = false, cursor }: SeriesChartProps) {
+export function SeriesChart({ label, summary, x, series, height = 90, time = false, band, yRange, xRange, summaryVisible = false, emptyText, axes = 'y', xLabels, yUnit = 'int', sparkline = false, refLine, yReverse = false, shades, cursor }: SeriesChartProps) {
   const host = useRef<HTMLDivElement>(null);
   const theme = useTheme();
   const available = hasData(series) && x.length > 0;
   const cursorGroup = cursor?.group;
   const cursorStore = cursor?.store;
   const key = useMemo(
-    () => JSON.stringify([x, series, height, time, band, yRange, xRange, axes, xLabels, yUnit, sparkline, refLine, yReverse, theme, cursorGroup]),
-    [x, series, height, time, band, yRange, xRange, axes, xLabels, yUnit, sparkline, refLine, yReverse, theme, cursorGroup],
+    () => JSON.stringify([x, series, height, time, band, yRange, xRange, axes, xLabels, yUnit, sparkline, refLine, yReverse, shades, theme, cursorGroup]),
+    [x, series, height, time, band, yRange, xRange, axes, xLabels, yUnit, sparkline, refLine, yReverse, shades, theme, cursorGroup],
   );
   useEffect(() => {
     const el = host.current;
@@ -397,7 +417,16 @@ export function SeriesChart({ label, summary, x, series, height = 90, time = fal
               ],
             }
           : {}),
-        ...(band ? { drawClear: [(u: uPlot) => drawBand(u, band, x, palette)] } : {}),
+        ...(band || shades?.length
+          ? {
+              drawClear: [
+                (u: uPlot) => {
+                  if (shades?.length) drawShades(u, shades, palette);
+                  if (band) drawBand(u, band, x, palette);
+                },
+              ],
+            }
+          : {}),
         ...(series.some((s) => s.markers) || refLine
           ? {
               draw: [
