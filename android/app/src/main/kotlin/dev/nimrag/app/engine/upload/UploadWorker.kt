@@ -4,6 +4,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import dev.nimrag.app.engine.EngineSettings
+import dev.nimrag.app.engine.logic.BatteryDrain
 import dev.nimrag.app.engine.logic.DroppedEdits
 import dev.nimrag.app.engine.logic.EditBackoff
 import dev.nimrag.app.engine.logic.EditDrain
@@ -106,6 +107,11 @@ class UploadWorker(
     private var serverAnsweredInPass = false
 
     private val editBackoff = EditBackoff()
+
+    /** Its own back-off: the battery readings never hold up the files or the edits, nor the other way round. */
+    private val batteryBackoff = EditBackoff()
+
+    private val batteryDrain = BatteryDrain(db, clock)
 
     /** The server's state should be pulled when the outbox is empty: at start, after sending, on resume. */
     @Volatile private var pullWanted = true
@@ -311,11 +317,12 @@ class UploadWorker(
         // New uploads reached the server: its history may have grown, so look again (at most every 6 hours).
         if (uploadedInPass > 0) historyRecheck.onUploadsReached()
         val editsWait = syncEdits(base, token) ?: return IDLE_MS
+        val batteryWait = syncBattery(base, token) ?: return IDLE_MS
         val historyWait = syncHistory(base, token) ?: return IDLE_MS
         publish()
         // Files skipped for their retry delay while the server just answered: it is back, send them now.
         if (serverAnsweredInPass && db.retryWaitingNow(clock()) > 0) return 0L
-        return minOf(filesWait, editsWait, historyWait)
+        return minOf(filesWait, editsWait, batteryWait, historyWait)
     }
 
     /** The due files, oldest first. Returns how long until the next retry, or null when the token was refused. */
@@ -391,6 +398,33 @@ class UploadWorker(
             is StatePull.Result.TokenRejected -> return rejectToken(pull.status)
         }
         return IDLE_MS
+    }
+
+    /**
+     * The watch's battery readings, oldest first, to `POST /api/device/battery` (docs/design/polish/Q-battery-and-quiet-sync.md):
+     * same network rule and 401/403 handling as the other device requests, its own back-off.
+     * [reachability] sees every answer or failure through [exchange]. Returns how long until the
+     * next try, or null when the token was refused.
+     */
+    private fun syncBattery(base: String, token: String): Long? {
+        if (db.batteryForServer(1).isEmpty()) return IDLE_MS
+        if (!UploadPolicy.networkAllows(currentNetwork(), settings.allowMobileData)) return IDLE_MS
+        val wait = batteryBackoff.waitMs(clock())
+        if (wait > 0) return wait.coerceIn(1_000L, IDLE_MS)
+        val report = batteryDrain.run { json -> exchange("$base/api/device/battery", "POST", token, json) }
+        if (report.sent > 0 || report.refused > 0) serverAnsweredInPass = true
+        if (report.refused > 0) log.warn("The server refused ${report.refused} battery reading(s); they are dropped")
+        return when (val end = report.end) {
+            BatteryDrain.End.Empty -> {
+                batteryBackoff.succeeded()
+                IDLE_MS
+            }
+            is BatteryDrain.End.Kept -> {
+                log.warn("Sending battery readings failed: ${end.reason}")
+                batteryBackoff.failed(clock()).coerceIn(1_000L, IDLE_MS)
+            }
+            is BatteryDrain.End.TokenRejected -> rejectToken(end.status)
+        }
     }
 
     /**

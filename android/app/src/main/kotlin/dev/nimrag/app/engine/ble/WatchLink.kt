@@ -21,6 +21,8 @@ import dev.nimrag.app.engine.Hub
 import dev.nimrag.app.engine.RememberedWatch
 import dev.nimrag.app.engine.WatchService
 import dev.nimrag.app.engine.logic.Backoff
+import dev.nimrag.app.engine.logic.BatteryAsker
+import dev.nimrag.app.engine.logic.BatteryRecorder
 import dev.nimrag.app.engine.logic.CapabilityHex
 import dev.nimrag.app.engine.logic.DstRule
 import dev.nimrag.app.engine.logic.FileKind
@@ -74,6 +76,10 @@ class WatchLink(private val hub: Hub, private val scanner: BleScanner) {
     private val handler = hub.handler
     private val settings = hub.settings
     private val log = hub.log
+
+    /** When the watch was last asked for its battery (at most every 10 minutes), and the readings kept for the chart. */
+    private val batteryAsker = BatteryAsker()
+    private val batteryRecorder = BatteryRecorder(hub.db)
 
     init {
         hub.phone.attach(this)
@@ -964,6 +970,7 @@ class WatchLink(private val hub: Hub, private val scanner: BleScanner) {
             is Event.TimeSent -> log.info("Time sent to the watch")
             is Event.SyncStarted -> {
                 log.info("Sync started (${describe(event.trigger)})")
+                askBatteryIfDue()
                 hub.update {
                     it.copy(sync = it.sync.copy(running = true, filesInCycle = null, filesDone = 0, currentBytes = 0, currentSize = 0))
                 }
@@ -1000,9 +1007,13 @@ class WatchLink(private val hub: Hub, private val scanner: BleScanner) {
             }
             is Event.Unsupported -> log.info("The watch asked for something we do not do (message ${event.messageId})")
             is Event.Battery -> {
-                updateWatch { it.copy(batteryPercent = event.levelPercent.toInt(), batteryAtMs = System.currentTimeMillis()) }
+                val nowMs = System.currentTimeMillis()
+                updateWatch { it.copy(batteryPercent = event.levelPercent.toInt(), batteryAtMs = nowMs) }
                 log.info("Battery ${event.levelPercent}% (${if (event.report is BatteryReport.Status) "pushed" else "asked"})")
+                recordBattery(event.levelPercent.toInt(), nowMs)
             }
+            // The watch's second request during a cycle that listed its files is answered but starts nothing.
+            is Event.WatchRequestSkipped -> log.info("The watch asked again during the sync; skipped (nothing new expected)")
             // Phone features (stage 2f): the bridge decides; it never logs content.
             is Event.NotificationSubscription,
             is Event.NotificationAction,
@@ -1044,7 +1055,7 @@ class WatchLink(private val hub: Hub, private val scanner: BleScanner) {
         val version = LinkRules.formatSoftwareVersion(event.device.softwareVersion.toInt())
         updateWatch { it.copy(link = LinkState.Ready, softwareVersion = version, lastConnectedAtMs = nowMs) }
         log.info("Handshake done, watch software $version, ${event.fileTypes.size} file types")
-        feed(Input.RequestBattery)
+        askBatteryIfDue()
         hub.phone.onLinkReady(connectionDuties)
         hub.weather.onLinkReady()
         hub.workouts.onLinkReady()
@@ -1226,8 +1237,28 @@ class WatchLink(private val hub: Hub, private val scanner: BleScanner) {
     // ---- auto sync ----
 
     private fun requestBatteryAndSync() {
-        feed(Input.RequestBattery)
+        askBatteryIfDue()
         askForSync()
+    }
+
+    /** Asks the watch for its battery unless it was asked or reported in the last 10 minutes. */
+    private fun askBatteryIfDue() {
+        if (batteryAsker.askIfDue(System.currentTimeMillis())) feed(Input.RequestBattery)
+    }
+
+    /** Keeps the reading for the battery chart and wakes the two uploads (the real server, the phone's own). */
+    private fun recordBattery(percent: Int, nowMs: Long) {
+        batteryAsker.noteReading(nowMs)
+        val added = try {
+            batteryRecorder.record(percent, nowMs)
+        } catch (e: Exception) {
+            log.error("Could not keep the battery reading: ${e.javaClass.simpleName}")
+            false
+        }
+        if (added) {
+            hub.uploader.wake()
+            hub.local.onBatteryRecorded()
+        }
     }
 
     private fun askForSync() {

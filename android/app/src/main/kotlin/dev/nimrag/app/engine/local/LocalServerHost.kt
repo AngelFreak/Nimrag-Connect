@@ -16,6 +16,9 @@ interface LocalServerHost {
     /** A watch file is durable in the store: ingest it (off the caller's thread). */
     fun onFileStored()
 
+    /** A battery reading of the watch is kept on the phone: give the phone's own server the unsent ones (off the caller's thread). */
+    fun onBatteryRecorded()
+
     /** How to reach the server once it runs; null before that and after a failure. */
     val web: LocalWeb?
 

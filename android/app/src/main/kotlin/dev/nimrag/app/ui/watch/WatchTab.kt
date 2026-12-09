@@ -16,6 +16,9 @@ import dev.nimrag.app.R
 /** The web profile page where "Send to Garmin" is switched on (web/src/App.tsx). */
 private const val GARMIN_PROFILE_PATH = "/profile/garmin"
 
+/** The web page with the watch battery chart (web/src/App.tsx). */
+private const val BATTERY_PATH = "/devices/battery"
+
 /**
  * The Watch tab: [WatchScreen] and the sub-pages its rows open. Which page is on screen is owned
  * by the shell (it survives rotation and answers the system back button); [onPage] moves between
@@ -42,7 +45,12 @@ fun WatchTab(
     }
 
     when (page) {
-        WatchPage.Main -> WatchScreen(state, account, controller, actions, onOpen = onPage, onSignIn = onSignIn)
+        WatchPage.Main -> WatchScreen(
+            state, account, controller, actions,
+            onOpen = onPage,
+            onSignIn = onSignIn,
+            onOpenBattery = { onOpenWeb(BATTERY_PATH) },
+        )
         WatchPage.AutoSync -> AutoSyncPage(
             minutes = state.settings.autoSyncMinutes,
             onSelect = controller::setAutoSyncMinutes,

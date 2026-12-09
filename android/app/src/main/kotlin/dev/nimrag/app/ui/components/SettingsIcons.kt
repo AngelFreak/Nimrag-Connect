@@ -37,6 +37,9 @@ val SyncIcon: ImageVector by lazy {
     svgIcon("Sync", "M20 11a8 8 0 0 0-14.5-4.5M4 13a8 8 0 0 0 14.5 4.5M5 3v4h4M19 21v-4h-4")
 }
 
+/** A battery with its contact. */
+val BatteryIcon: ImageVector by lazy { svgIcon("Battery", "M5.5 7h11a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 3 14.5v-5A2.5 2.5 0 0 1 5.5 7zM21.5 10.5v3") }
+
 /** A folded map. */
 val MapIcon: ImageVector by lazy { svgIcon("Map", "M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14") }
 

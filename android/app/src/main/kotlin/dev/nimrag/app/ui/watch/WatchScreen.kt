@@ -24,6 +24,7 @@ import dev.nimrag.app.model.AccountState
 import dev.nimrag.app.model.AppState
 import dev.nimrag.app.model.WatchController
 import dev.nimrag.app.model.WatchState
+import dev.nimrag.app.ui.components.BatteryIcon
 import dev.nimrag.app.ui.components.BellIcon
 import dev.nimrag.app.ui.components.ConfirmDialog
 import dev.nimrag.app.ui.components.InfoIcon
@@ -61,6 +62,7 @@ internal fun WatchScreen(
     actions: WatchActions,
     onOpen: (WatchPage) -> Unit,
     onSignIn: () -> Unit,
+    onOpenBattery: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val watch = state.watch
@@ -138,6 +140,16 @@ internal fun WatchScreen(
 
             SettingsGroup(heading = stringResource(R.string.group_watch)) {
                 if (paired != null) {
+                    item {
+                        // The chart is a page of the web app; this row only shows the latest level and opens it.
+                        SettingsRow(
+                            title = stringResource(R.string.label_battery),
+                            value = paired.batteryPercent?.let { stringResource(R.string.battery_percent, it) } ?: stringResource(R.string.unknown),
+                            icon = BatteryIcon,
+                            trailing = RowTrailing.Chevron,
+                            onClick = onOpenBattery,
+                        )
+                    }
                     item {
                         SettingsRow(
                             title = stringResource(R.string.watch_details_title),

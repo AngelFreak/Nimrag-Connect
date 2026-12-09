@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import dev.nimrag.app.engine.logic.BatteryReading
+import dev.nimrag.app.engine.logic.BatteryStore
 import dev.nimrag.app.engine.logic.UploadPolicy
 
 /** One row of the `files` table (IMPLEMENTATION_PLAN.md stage 2d). */
@@ -31,7 +33,7 @@ data class LogRow(val atMs: Long, val level: Int, val text: String)
  * from any thread; every call is one statement or one transaction. Default journal mode and
  * synchronous=FULL, so a committed row is durable before [insertFile] returns.
  */
-class EngineDb(context: Context) : SQLiteOpenHelper(context, "nimrag.db", null, VERSION) {
+class EngineDb(context: Context) : SQLiteOpenHelper(context, "nimrag.db", null, VERSION), BatteryStore {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE files (
@@ -52,6 +54,7 @@ class EngineDb(context: Context) : SQLiteOpenHelper(context, "nimrag.db", null, 
         )
         db.execSQL("CREATE INDEX files_pending ON files(uploaded_at, next_attempt_at)")
         createCopied(db)
+        createBattery(db)
         db.execSQL(
             """CREATE TABLE log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,6 +70,21 @@ class EngineDb(context: Context) : SQLiteOpenHelper(context, "nimrag.db", null, 
         if (oldVersion < 2) createCopied(db)
         // 2 -> 3: when a file went into the local server; NULL = not yet.
         if (oldVersion < 3) db.execSQL("ALTER TABLE files ADD COLUMN local_at INTEGER")
+        // 3 -> 4: the watch's battery level at each sync (docs/design/polish/Q-battery-and-quiet-sync.md).
+        if (oldVersion < 4) createBattery(db)
+    }
+
+    /** The watch's battery readings; `uploaded_at` / `local_at` NULL = the real server / the phone's own server has not got it. */
+    private fun createBattery(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS battery (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts INTEGER NOT NULL UNIQUE,
+                percent INTEGER NOT NULL,
+                uploaded_at INTEGER,
+                local_at INTEGER
+            )""",
+        )
     }
 
     /**
@@ -216,6 +234,54 @@ class EngineDb(context: Context) : SQLiteOpenHelper(context, "nimrag.db", null, 
         writableDatabase.update("files", v, "sha256 = ?", arrayOf(sha256))
     }
 
+    // ---- battery ----
+
+    override fun insertBattery(tsMs: Long, percent: Int): Boolean {
+        val values = ContentValues().apply {
+            put("ts", tsMs)
+            put("percent", percent)
+        }
+        return writableDatabase.insertWithOnConflict("battery", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+    }
+
+    override fun latestBattery(): BatteryReading? = readableDatabase.rawQuery(
+        "SELECT id, ts, percent FROM battery ORDER BY ts DESC LIMIT 1",
+        null,
+    ).use { c -> if (c.moveToFirst()) BatteryReading(c.getLong(0), c.getLong(1), c.getInt(2)) else null }
+
+    override fun batteryForServer(limit: Int): List<BatteryReading> = readableDatabase.rawQuery(
+        "SELECT id, ts, percent FROM battery WHERE uploaded_at IS NULL ORDER BY ts LIMIT ?",
+        arrayOf(limit.toString()),
+    ).use { c -> buildList { while (c.moveToNext()) add(BatteryReading(c.getLong(0), c.getLong(1), c.getInt(2))) } }
+
+    override fun markBatteryUploaded(ids: List<Long>, nowMs: Long) = markBattery("uploaded_at", ids, nowMs)
+
+    /** The oldest readings the phone's own server has not got yet. */
+    fun batteryForLocal(limit: Int): List<BatteryReading> = readableDatabase.rawQuery(
+        "SELECT id, ts, percent FROM battery WHERE local_at IS NULL ORDER BY ts LIMIT ?",
+        arrayOf(limit.toString()),
+    ).use { c -> buildList { while (c.moveToNext()) add(BatteryReading(c.getLong(0), c.getLong(1), c.getInt(2))) } }
+
+    fun markBatteryLocal(ids: List<Long>, nowMs: Long) = markBattery("local_at", ids, nowMs)
+
+    private fun markBattery(column: String, ids: List<Long>, nowMs: Long) {
+        if (ids.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (id in ids) {
+                db.execSQL("UPDATE battery SET $column = ? WHERE id = ?", arrayOf<Any>(nowMs, id))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun trimBattery(beforeMs: Long) {
+        writableDatabase.execSQL("DELETE FROM battery WHERE ts < ?", arrayOf<Any>(beforeMs))
+    }
+
     // ---- log ----
 
     fun insertLog(atMs: Long, level: Int, text: String) {
@@ -243,6 +309,6 @@ class EngineDb(context: Context) : SQLiteOpenHelper(context, "nimrag.db", null, 
     }
 
     private companion object {
-        const val VERSION = 3
+        const val VERSION = 4
     }
 }

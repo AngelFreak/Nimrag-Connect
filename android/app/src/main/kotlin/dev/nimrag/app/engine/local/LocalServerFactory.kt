@@ -17,6 +17,7 @@ import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 import uniffi.nimrag_ffi.HistoryFileMeta
+import uniffi.nimrag_ffi.LocalBatteryReading
 import uniffi.nimrag_ffi.LocalFileMeta
 import uniffi.nimrag_ffi.LocalServer
 import uniffi.nimrag_ffi.EditVerdict as FfiEditVerdict
@@ -71,12 +72,18 @@ private class EmbeddedLocalServer(
         worker.execute {
             startNow()
             drain()
+            drainBattery()
         }
     }
 
     override fun onFileStored() {
         if (!started) return
         worker.execute { drain() }
+    }
+
+    override fun onBatteryRecorded() {
+        if (!started) return
+        worker.execute { drainBattery() }
     }
 
     private fun startNow() {
@@ -141,6 +148,26 @@ private class EmbeddedLocalServer(
         }
     }
 
+    /** Hand the readings the phone's own server has not got to it (the chart works in "This phone's copy"). Never logs a value. */
+    private fun drainBattery() {
+        val srv = server ?: return
+        var n = 0
+        try {
+            while (true) {
+                val batch = db.batteryForLocal(BATTERY_BATCH)
+                if (batch.isEmpty()) break
+                srv.ingestBattery(batch.map { LocalBatteryReading(tsMs = it.tsMs, percent = it.percent.coerceIn(0, 100).toUByte()) })
+                db.markBatteryLocal(batch.map { it.id }, System.currentTimeMillis())
+                n += batch.size
+            }
+        } catch (e: Exception) {
+            // Kept for the next trigger. A reading the copy refuses (an odd clock) would block the rest, so say so once.
+            log.error("Local server could not take battery readings: ${e.javaClass.simpleName}")
+            Log.w(TAG, "battery ingest failed", e)
+        }
+        if (n > 0) onData()
+    }
+
     private fun newSecret(): String {
         val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         return bytes.joinToString("") { "%02x".format(it) }
@@ -149,6 +176,7 @@ private class EmbeddedLocalServer(
     private companion object {
         const val PORT = "port"
         const val TAG = "NimragLocal"
+        const val BATTERY_BATCH = 500
     }
 }
 
