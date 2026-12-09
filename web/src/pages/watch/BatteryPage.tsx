@@ -81,8 +81,8 @@ function Body({ data }: { data: BatteryResponse }) {
   const ago = fmtAgo(latest?.ts);
   const figures = [
     { key: 'latest', label: 'Latest', value: level, sub: ago ?? undefined },
-    { key: 'between', label: 'Between activities', value: between },
-    { key: 'during', label: 'During activities', value: during },
+    { key: 'between', label: 'Between activities', value: between ?? '–', sub: between ? undefined : 'Needs more readings' },
+    { key: 'during', label: 'During activities', value: during ?? '–', sub: during ? undefined : 'Needs more readings' },
   ];
   const plot = (
     <>
@@ -93,7 +93,7 @@ function Body({ data }: { data: BatteryResponse }) {
           label="Watch battery level"
           summary={summary}
           x={chart.x}
-          series={[{ label: 'Battery level', color: 'energy', data: chart.y, width: 1.5, points: chart.count <= 12 }]}
+          series={[{ label: 'Battery level', color: 'energy', data: chart.y, width: 1.5, points: chart.count <= 150 }]}
           time
           yRange={[0, 100]}
           xRange={chart.xRange}

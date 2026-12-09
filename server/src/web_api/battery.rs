@@ -40,7 +40,12 @@ pub const MIN_HOURS_BETWEEN: f64 = 12.0;
 /// During activities: less than this many hours of usable stretches gives no figure.
 pub const MIN_HOURS_IN_ACTIVITY: f64 = 0.5;
 /// Two readings further apart than this are not one stretch (a charge may hide in the gap).
-pub const MAX_GAP_S: i64 = 24 * 3600;
+/// Three days, so the stretch from one activity's last reading to the next activity's first
+/// counts while the watch only records its level inside activities.
+pub const MAX_GAP_S: i64 = 72 * 3600;
+/// A stretch still counts as "between activities" when activities take up at most this much of
+/// it (the tail of the activity a reading was taken in, the start of the next one).
+pub const MAX_ACTIVITY_IN_GAP_S: i64 = 30 * 60;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -150,7 +155,8 @@ pub struct Span {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stats {
     /// Average drop per 24 hours (percentage points, positive) over the stretches between
-    /// readings that touch no activity and show no charging; `None` under 12 hours of them.
+    /// readings that are (almost) free of activities and show no charging; `None` under 12 hours
+    /// of them.
     pub per_day_between_activities: Option<f64>,
     /// The same per hour, over the stretches between two readings inside one activity;
     /// `None` under half an hour of them.
@@ -161,8 +167,10 @@ pub struct Stats {
 ///
 /// Each pair of neighbouring readings is one stretch. A stretch that rises is charging and is
 /// left out, as is one longer than [`MAX_GAP_S`] or with no time in it. A stretch with both
-/// readings inside one activity counts for "during activities"; one that touches no activity
-/// counts for "between"; any other (it starts or ends in one, or spans it) is left out. A figure
+/// readings inside one activity counts for "during activities"; one in which activities take up
+/// at most [`MAX_ACTIVITY_IN_GAP_S`] and at most a tenth of its time counts for "between" (so the
+/// stretch from one activity's last reading to the next one's first counts); any other is left
+/// out. A figure
 /// is the sum of the drops over the sum of the hours, scaled to 24 hours for the daily one.
 pub fn stats(points: &[Point], activities: &[Span]) -> Stats {
     let (mut drop_between, mut secs_between) = (0.0_f64, 0_i64);
@@ -175,11 +183,14 @@ pub fn stats(points: &[Point], activities: &[Span]) -> Stats {
         }
         let drop = a.percent - b.percent;
         let inside = activities.iter().any(|s| a.ts >= s.start && b.ts <= s.end);
-        let touches = activities.iter().any(|s| a.ts < s.end && b.ts > s.start);
+        let busy: i64 = activities
+            .iter()
+            .map(|s| (b.ts.min(s.end) - a.ts.max(s.start)).max(0))
+            .sum();
         if inside {
             drop_in += drop;
             secs_in += gap;
-        } else if !touches {
+        } else if busy <= MAX_ACTIVITY_IN_GAP_S && busy * 10 <= gap {
             drop_between += drop;
             secs_between += gap;
         }
@@ -455,6 +466,27 @@ mod tests {
     }
 
     #[test]
+    fn the_stretch_from_one_activity_to_the_next_counts_between() {
+        // Readings only inside two activities, 30 h apart (the watch's own FIT readings).
+        let act = [
+            Span { start: 0, end: H },
+            Span {
+                start: 31 * H,
+                end: 32 * H,
+            },
+        ];
+        let pts = [
+            p(0, 90.0),
+            p(H - 300, 84.0),
+            p(31 * H + 300, 79.0),
+            p(32 * H, 73.0),
+        ];
+        let s = stats(&pts, &act);
+        // 84 -> 79 over 30 h (with 10 min of activity in it): 4 % a day.
+        assert_eq!(s.per_day_between_activities, Some(4.0));
+    }
+
+    #[test]
     fn inside_an_activity_gives_percent_per_hour() {
         let act = [Span {
             start: 0,
@@ -478,7 +510,7 @@ mod tests {
 
     #[test]
     fn long_gaps_and_equal_times_are_skipped() {
-        let pts = [p(0, 90.0), p(30 * H, 60.0), p(30 * H, 59.0)];
+        let pts = [p(0, 90.0), p(73 * H, 60.0), p(73 * H, 59.0)];
         let s = stats(&pts, &[]);
         assert_eq!(s.per_day_between_activities, None);
     }

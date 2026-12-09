@@ -10,7 +10,7 @@ import { fmtInt, isMissing, type Maybe } from '../../lib/format';
 const HOUR = 3600;
 const DAY = 24 * HOUR;
 /** A gap between two readings longer than this is drawn as a break in the line. */
-export const BREAK_AFTER_S = 3 * HOUR;
+export const BREAK_AFTER_S = 3 * DAY;
 /** Fewer points than this and the page says readings are only starting. */
 export const MIN_POINTS = 2;
 

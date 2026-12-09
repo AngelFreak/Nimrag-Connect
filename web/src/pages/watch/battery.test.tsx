@@ -97,15 +97,16 @@ describe('battery figures', () => {
     const c = batteryChart({
       from: '2026-11-19',
       to: '2026-11-19',
-      points: [point('2026-11-19', '08:00', 90), point('2026-11-19', '08:15', 89), point('2026-11-19', '14:00', 85)],
+      points: [point('2026-11-19', '08:00', 90), point('2026-11-19', '08:15', 89), point('2026-11-19', '14:00', 85), point('2026-11-23', '08:00', 40)],
       activities: [{ id: 'a', kind: 'running', start: '2026-11-19T10:00:00+01:00', end: '2026-11-19T11:00:00+01:00' }],
     });
-    expect(c.y).toEqual([90, 89, null, 85]);
-    expect(c.x).toHaveLength(4);
+    // Hours apart are joined (readings may only come from activities); over 3 days the line breaks.
+    expect(c.y).toEqual([90, 89, 85, null, 40]);
+    expect(c.x).toHaveLength(5);
     expect(c.shades).toEqual([[Date.parse('2026-11-19T10:00:00+01:00') / 1000, Date.parse('2026-11-19T11:00:00+01:00') / 1000]]);
     expect(c.xRange).toEqual([Date.parse('2026-11-19T00:00:00+01:00') / 1000, Date.parse('2026-11-20T00:00:00+01:00') / 1000]);
     expect(c.xLabels.map((l) => l.text)).toEqual(['00:00', '06:00', '12:00', '18:00']);
-    expect(c.count).toBe(3);
+    expect(c.count).toBe(4);
   });
 
   it('summarises the readings in words', () => {
