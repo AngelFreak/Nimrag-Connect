@@ -241,3 +241,11 @@ ADD to the groups of addendum 1:
   every Health Connect type resolves to a type (write the names in the test).
 - Danish aliases for the added ones where the word differs (dart, kegle/bowling, brydning, rulleskøjter,
   rulleski, faldskærm, kano, vandgymnastik, atletik, orienteringsløb, petanque ...).
+
+## Review changes (2026-12-28)
+
+- The "Use this for all" checkbox is on by default only when the watch's activity is one Nimrag does
+  not know (or a rule is already set). For a known one ("Run") it is off: saving one mislabelled run
+  must never change every run.
+- Migration 0023 fills `watch_name` for stored activities from the raw fields in `fit_messages`; no
+  `reparse` is needed on the server or in the phone's copy.

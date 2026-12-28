@@ -26,11 +26,22 @@ CREATE TABLE activity_type_rules (
     PRIMARY KEY (user_id, sport, sub_sport, watch_name)
 ) STRICT, WITHOUT ROWID;
 
--- The name the watch itself gives the activity (session field 110 of the FIT file; NULL for a file
--- from before it was read, a Garmin Connect activity, or a watch that does not write it). It is
--- filled by DERIVE_VERSION 4: `nimrag-server reparse` derives the existing files again, with no
--- upload. `activities_current` is `SELECT a.*`, so it carries the column without a new view.
+-- The name the watch itself gives the activity (session field 110 of the FIT file; NULL when the
+-- watch did not write one, or for a Garmin Connect activity). New files get it when they are
+-- derived. Existing ones get it here from the raw fields `fit_messages` keeps, so the server and the
+-- phone's copy need neither an upload nor a `reparse`. `activities_current` is `SELECT a.*`, so it
+-- carries the column without a new view.
 ALTER TABLE activities ADD COLUMN watch_name TEXT;
+UPDATE activities SET watch_name = (
+    SELECT substr(trim(json_extract(m.fields, '$."110".v')), 1, 64)
+    FROM fit_messages m
+    WHERE m.sha256 = activities.sha256
+      AND m.global = 18
+      AND json_extract(m.fields, '$."110".t') = 'string'
+      AND trim(COALESCE(json_extract(m.fields, '$."110".v'), '')) <> ''
+    ORDER BY m.chain_idx, m.msg_idx
+    LIMIT 1
+);
 
 -- The best efforts cache now holds the run and the ride efforts of every run and ride, so a
 -- changed type finds them (see `records::load_efforts`). It is a cache: the next request

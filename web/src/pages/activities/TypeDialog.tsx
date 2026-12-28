@@ -149,7 +149,9 @@ export function TypeDialog({ activity, onClose }: { activity: TypeTarget; onClos
   const set = useSetType(activity.id);
   const [selected, setSelected] = useState(activity.type_key);
   const canRule = activity.type_same_watch_ok === true && !!activity.type_watch_name;
-  const [same, setSame] = useState(true);
+  // On by default only when Nimrag does not know the watch's activity (or a rule is already set). For a
+  // known one ("Run") a rule would change every run, so that has to be ticked on purpose.
+  const [same, setSame] = useState(activity.type_from === 'rule' || (activity.type_from === 'name' && activity.type_key === 'other'));
   const chosen = activity.type_from === 'you' || activity.type_from === 'rule';
   const done = () => onClose();
   const pending = set.isPending;

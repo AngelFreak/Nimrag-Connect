@@ -150,9 +150,21 @@ describe('Change type', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('offers the watch-name checkbox only when allowed, checked, and sends it as the rule flag', async () => {
+  it('leaves the checkbox off for an activity Nimrag knows, so one run never changes them all', async () => {
     const user = userEvent.setup();
-    show(target({ type_watch_name: 'Squash', type_same_watch_ok: true }));
+    show(target({ type_key: 'running', type_label: 'Running', type_from: 'watch', type_watch_name: 'Run', type_same_watch_ok: true }));
+    await user.click(screen.getByRole('button', { name: /Change type/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('checkbox', { name: /recorded as “Run” on the watch/ })).not.toBeChecked();
+    await user.click(await within(dialog).findByRole('radio', { name: 'Padel' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(JSON.parse(String(patches()[0]!.init?.body))).toEqual({ type: 'padel', same_watch_activity: false });
+  });
+
+  it('offers the watch-name checkbox checked for a name Nimrag does not know, and sends it as the rule flag', async () => {
+    const user = userEvent.setup();
+    show(target({ type_key: 'other', type_label: 'Squash', type_from: 'name', type_watch_name: 'Squash', type_same_watch_ok: true }));
     await user.click(screen.getByRole('button', { name: /Change type/ }));
     const dialog = await screen.findByRole('dialog');
     const box = within(dialog).getByRole('checkbox', { name: /recorded as “Squash” on the watch/ });
