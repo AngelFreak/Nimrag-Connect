@@ -17,8 +17,8 @@
 
 use crate::api::AppState;
 use crate::export::{
-    BodyJson, FileJson, Manifest, StrengthEditJson, WorkoutJson, FORMAT, FORMAT_VERSION,
-    MANIFEST_NAME,
+    BodyJson, FileJson, Manifest, StrengthEditJson, TypeChoiceJson, TypeRuleJson, WorkoutJson,
+    FORMAT, FORMAT_VERSION, MANIFEST_NAME,
 };
 use crate::import::Limits;
 use crate::ledger::Meta;
@@ -69,7 +69,7 @@ pub struct NimragImportAdded {
     pub already_here: i64,
 }
 
-/// Strength set edits of a restore.
+/// Strength set edits (and activity types) of a restore.
 #[derive(Debug, Default, Serialize, Deserialize, TS)]
 pub struct NimragImportEdits {
     /// Written: new, or newer than the edit the person had.
@@ -91,6 +91,10 @@ pub struct NimragImportResponse {
     pub workouts: NimragImportAdded,
     pub body_measurements: NimragImportAdded,
     pub strength_set_edits: NimragImportEdits,
+    /// The types the person gave single activities.
+    pub activity_type_choices: NimragImportEdits,
+    /// The types the person gave watch codes.
+    pub activity_type_rules: NimragImportEdits,
     /// Up to 20 short texts for what was refused or left out.
     pub errors: Vec<String>,
 }
@@ -152,6 +156,8 @@ pub struct Parts {
     pub workouts: Vec<WorkoutJson>,
     pub body: Vec<BodyJson>,
     pub edits: Vec<StrengthEditJson>,
+    pub type_choices: Vec<TypeChoiceJson>,
+    pub type_rules: Vec<TypeRuleJson>,
 }
 
 fn part<T: DeserializeOwned>(
@@ -166,6 +172,17 @@ fn part<T: DeserializeOwned>(
         })?
         .ok_or_else(damaged)?;
     serde_json::from_slice(&bytes).map_err(|_| damaged())
+}
+
+/// Like [`part`], but an export from before the part existed has none: that is an empty list.
+fn optional_part<T: DeserializeOwned>(
+    zip: &mut zip::ZipArchive<File>,
+    name: &str,
+) -> Result<Vec<T>, RestoreError> {
+    if zip.by_name(name).is_err() {
+        return Ok(Vec::new());
+    }
+    part(zip, name)
 }
 
 /// Open the zip and read the manifest and the JSON parts. Blocking.
@@ -198,6 +215,8 @@ pub fn read_parts(path: &Path) -> Result<Parts, RestoreError> {
         workouts: part(&mut zip, "nimrag/workouts.json")?,
         body: part(&mut zip, "nimrag/body_measurements.json")?,
         edits: part(&mut zip, "nimrag/strength_set_edits.json")?,
+        type_choices: optional_part(&mut zip, "nimrag/activity_type_choices.json")?,
+        type_rules: optional_part(&mut zip, "nimrag/activity_type_rules.json")?,
         manifest,
     })
 }
@@ -328,13 +347,13 @@ pub async fn run(
     limits: Limits,
 ) -> Result<NimragImportResponse, RestoreError> {
     let path = zip_path.to_path_buf();
-    let parts = tokio::task::spawn_blocking(move || read_parts(&path)).await??;
+    let mut parts = tokio::task::spawn_blocking(move || read_parts(&path)).await??;
     let mut out = NimragImportResponse {
         name,
         ..Default::default()
     };
 
-    let files = std::sync::Arc::new(parts.files);
+    let files = std::sync::Arc::new(std::mem::take(&mut parts.files));
     let (tx, mut rx) = mpsc::channel::<(usize, Item)>(4);
     let reader = {
         let (root, path, files, limits) = (
@@ -376,16 +395,7 @@ pub async fn run(
     }
     reader.await.map_err(RestoreError::from)??;
 
-    merge_entries(
-        state,
-        user,
-        &parts.settings,
-        &parts.workouts,
-        &parts.body,
-        &parts.edits,
-        &mut out,
-    )
-    .await?;
+    merge_entries(state, user, &parts, &mut out).await?;
     Ok(out)
 }
 
@@ -393,12 +403,18 @@ pub async fn run(
 async fn merge_entries(
     state: &AppState,
     uid: i64,
-    settings_in: &BTreeMap<String, String>,
-    workouts: &[WorkoutJson],
-    body: &[BodyJson],
-    edits: &[StrengthEditJson],
+    parts: &Parts,
     out: &mut NimragImportResponse,
 ) -> Result<()> {
+    let Parts {
+        settings: settings_in,
+        workouts,
+        body,
+        edits,
+        type_choices,
+        type_rules,
+        ..
+    } = parts;
     // Reads, then writes: take the write lock up front, or a concurrent writer makes SQLite
     // answer BUSY at the first write (see `outbox::take_dropped`).
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -538,6 +554,68 @@ async fn merge_entries(
             out.strength_set_edits.applied += 1;
         } else {
             out.strength_set_edits.older += 1;
+        }
+    }
+
+    for c in type_choices {
+        let usable = !c.activity_ident.is_empty()
+            && c.activity_ident.chars().count() <= MAX_TEXT
+            && crate::web_api::activity_types::by_key(&c.type_key).is_some();
+        if !usable {
+            out.error("an activity type that cannot be read was left out".into());
+            continue;
+        }
+        // Later wins, as with the strength edits.
+        let n = sqlx::query(
+            "INSERT INTO activity_type_choices (user_id, activity_ident, type_key, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT (user_id, activity_ident) DO UPDATE
+               SET type_key = excluded.type_key, updated_at = excluded.updated_at
+               WHERE excluded.updated_at > activity_type_choices.updated_at",
+        )
+        .bind(uid)
+        .bind(&c.activity_ident)
+        .bind(&c.type_key)
+        .bind(c.updated_at)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if n > 0 {
+            out.activity_type_choices.applied += 1;
+        } else {
+            out.activity_type_choices.older += 1;
+        }
+    }
+
+    for r in type_rules {
+        let usable = r.sport >= -1
+            && r.sub_sport >= -1
+            && r.watch_name.chars().count() <= MAX_TEXT
+            && crate::web_api::activity_types::by_key(&r.type_key).is_some();
+        if !usable {
+            out.error("a watch-code type that cannot be read was left out".into());
+            continue;
+        }
+        let n = sqlx::query(
+            "INSERT INTO activity_type_rules (user_id, sport, sub_sport, watch_name, type_key, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT (user_id, sport, sub_sport, watch_name) DO UPDATE
+               SET type_key = excluded.type_key, updated_at = excluded.updated_at
+               WHERE excluded.updated_at > activity_type_rules.updated_at",
+        )
+        .bind(uid)
+        .bind(r.sport)
+        .bind(r.sub_sport)
+        .bind(&r.watch_name)
+        .bind(&r.type_key)
+        .bind(r.updated_at)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if n > 0 {
+            out.activity_type_rules.applied += 1;
+        } else {
+            out.activity_type_rules.older += 1;
         }
     }
 

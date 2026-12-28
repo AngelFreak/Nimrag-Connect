@@ -16,7 +16,7 @@ use sqlx::{Sqlite, Transaction};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// Bump when the derivation or the stored representation changes.
-pub const DERIVE_VERSION: i64 = 3;
+pub const DERIVE_VERSION: i64 = 4;
 
 /// Sample tables (natural key + `src`): cleared together at the start of a reparse.
 /// Each module owns its list (`<module>::SAMPLE_TABLES`).

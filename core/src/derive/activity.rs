@@ -63,6 +63,9 @@ pub struct ActivityRow {
     pub start_ts: Option<i64>,
     pub sport: Coded,
     pub sub_sport: Coded,
+    /// The name the watch shows for the activity ("Run", "Pool Swim", or whatever the owner called
+    /// it), from the first session that has one. See [`watch_activity_name`].
+    pub watch_name: Option<String>,
 }
 
 /// Columns shared by sessions and laps.
@@ -205,6 +208,37 @@ fn text(m: &Interpreted, name: &str) -> Option<String> {
     }
 }
 
+/// Message and field number of the watch's own name for an activity (session field 110, a string;
+/// the evidence is in `profile_nimrag.rs`). Found by number, so it reads the same whatever a
+/// profile calls the field, or when there is no profile.
+const F_WATCH_ACTIVITY_NAME: u8 = 110;
+
+/// The longest name kept.
+const WATCH_NAME_MAX: usize = 64;
+
+/// The watch's name for the activity of a session message: the text of field 110, trimmed, without
+/// control characters, at most 64 characters; `None` when there is none.
+fn watch_activity_name(m: &Interpreted) -> Option<String> {
+    if m.global != G_SESSION {
+        return None;
+    }
+    m.values
+        .iter()
+        .filter(|v| v.num == F_WATCH_ACTIVITY_NAME && v.source == Source::Direct)
+        .find_map(|v| match v.value.as_ref()? {
+            Val::Text(t) => t.first().map(|s| clean_watch_name(s)),
+            _ => None,
+        })
+        .flatten()
+}
+
+fn clean_watch_name(raw: &str) -> Option<String> {
+    let kept: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let name: String = kept.trim().chars().take(WATCH_NAME_MAX).collect();
+    let name = name.trim().to_owned();
+    (!name.is_empty()).then_some(name)
+}
+
 fn degrees(semicircles: Option<f64>) -> Option<f64> {
     semicircles.map(|s| s * 180.0 / 2_147_483_648.0)
 }
@@ -262,6 +296,7 @@ pub fn run(msgs: &[Interpreted], out: &mut Derived) {
         i
     };
     let mut activity_msg: Option<&Interpreted> = None;
+    let mut watch_name: Option<String> = None;
 
     for m in msgs {
         match m.global {
@@ -269,6 +304,9 @@ pub fn run(msgs: &[Interpreted], out: &mut Derived) {
                 activity_msg.get_or_insert(m);
             }
             G_SESSION => {
+                if watch_name.is_none() {
+                    watch_name = watch_activity_name(m);
+                }
                 let idx = next(0);
                 let row = SessionRow {
                     s: summary(m, idx),
@@ -463,6 +501,7 @@ pub fn run(msgs: &[Interpreted], out: &mut Derived) {
             start_ts: first.and_then(|s| s.s.start_ts),
             sport: first.map(|s| s.s.sport.clone()).unwrap_or_default(),
             sub_sport: first.map(|s| s.s.sub_sport.clone()).unwrap_or_default(),
+            watch_name: watch_name.clone(),
         });
     } else {
         rows.metrics = None;

@@ -119,7 +119,7 @@ async fn rewrite(pool: &SqlitePool, method: &str, path: &str) -> Result<Rewrite>
     else {
         return Ok(Rewrite::To(path.to_owned()));
     };
-    if let Edit::Strength(a) = edit {
+    if let Edit::Strength(a) | Edit::ActivityType(a) = edit {
         if a.start_ts.is_some() {
             return Ok(Rewrite::To(path.to_owned()));
         }
@@ -129,11 +129,15 @@ async fn rewrite(pool: &SqlitePool, method: &str, path: &str) -> Result<Rewrite>
                 .fetch_optional(pool)
                 .await?
                 .flatten();
+        let with_start = crate::edits::ActivityRef {
+            sha256: a.sha256,
+            start_ts: start,
+        };
         return Ok(Rewrite::To(
-            Edit::Strength(crate::edits::ActivityRef {
-                sha256: a.sha256,
-                start_ts: start,
-            })
+            match edit {
+                Edit::ActivityType(_) => Edit::ActivityType(with_start),
+                _ => Edit::Strength(with_start),
+            }
             .path(),
         ));
     }
@@ -308,7 +312,8 @@ pub async fn take_dropped(pool: &SqlitePool) -> Result<Vec<Dropped>> {
         .collect())
 }
 
-/// Replace the user's settings, workouts, body entries and strength edits with the server's.
+/// Replace the user's settings, workouts, body entries, strength edits and activity types with
+/// the server's (the types only when the server's answer has them).
 /// Nothing changes (`false`) while changes wait in the outbox: they are not on the server yet
 /// and would be undone. The id map is cleared: the copy carries the server's ids again.
 pub async fn apply_state(pool: &SqlitePool, uid: i64, state: &DeviceState) -> Result<bool> {
@@ -400,6 +405,44 @@ pub async fn apply_state(pool: &SqlitePool, uid: i64, state: &DeviceState) -> Re
         .bind(s.updated_at)
         .execute(&mut *tx)
         .await?;
+    }
+    if let Some(choices) = &state.activity_type_choices {
+        sqlx::query("DELETE FROM activity_type_choices WHERE user_id = ?")
+            .bind(uid)
+            .execute(&mut *tx)
+            .await?;
+        for c in choices {
+            sqlx::query(
+                "INSERT INTO activity_type_choices (user_id, activity_ident, type_key, updated_at)
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(uid)
+            .bind(&c.activity_ident)
+            .bind(&c.type_key)
+            .bind(c.updated_at)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    if let Some(rules) = &state.activity_type_rules {
+        sqlx::query("DELETE FROM activity_type_rules WHERE user_id = ?")
+            .bind(uid)
+            .execute(&mut *tx)
+            .await?;
+        for r in rules {
+            sqlx::query(
+                "INSERT INTO activity_type_rules (user_id, sport, sub_sport, watch_name, type_key, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(uid)
+            .bind(r.sport)
+            .bind(r.sub_sport)
+            .bind(&r.watch_name)
+            .bind(&r.type_key)
+            .bind(r.updated_at)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     sqlx::query("DELETE FROM edit_id_map")
         .execute(&mut *tx)

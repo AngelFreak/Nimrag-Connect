@@ -308,7 +308,9 @@ async fn today(user: DataUser, State(state): State<AppState>) -> Res<Json<Today>
         });
     }
     let week_from = ctx.day_bounds(super::daily::week_start(d)).0;
-    let week_acts = list_items(&ctx, None, Some(week_from), Some(day_to), 200).await?;
+    // A health snapshot is a two-minute measurement: it is listed, but is not a session.
+    let mut week_acts = list_items(&ctx, None, Some(week_from), Some(day_to), 200).await?;
+    week_acts.retain(|a| a.type_key != "health_snapshot");
 
     // Yesterday and the 7 complete days before today.
     let y = stats.get(&yesterday).cloned().unwrap_or_default();
@@ -320,7 +322,7 @@ async fn today(user: DataUser, State(state): State<AppState>) -> Res<Json<Today>
     let from7 = d - Duration::days(7);
     let week7: Vec<&super::daily::DayStats> = stats.range(from7..d).map(|(_, s)| s).collect();
     let nights7 = super::daily::nights(&ctx, from7, yesterday).await?;
-    let acts7 = list_items(
+    let mut acts7 = list_items(
         &ctx,
         None,
         Some(ctx.day_bounds(from7).0),
@@ -328,6 +330,7 @@ async fn today(user: DataUser, State(state): State<AppState>) -> Res<Json<Today>
         500,
     )
     .await?;
+    acts7.retain(|a| a.type_key != "health_snapshot");
     let mut by_kind: BTreeMap<String, u32> = BTreeMap::new();
     for a in &acts7 {
         *by_kind.entry(a.kind.clone()).or_default() += 1;

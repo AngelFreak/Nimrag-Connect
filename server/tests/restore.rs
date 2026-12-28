@@ -327,6 +327,20 @@ async fn source() -> Source {
     .await
     .unwrap();
 
+    // A type chosen for one activity and a rule (sport 1, sub sport 0, watch name "Padel") of user a, one of the other.
+    sqlx::query("INSERT INTO activity_type_choices (user_id, activity_ident, type_key, updated_at) VALUES (?, 'x:1', 'padel', 1790000400), (?, 'x:9', 'golf', 1790000400)")
+        .bind(a)
+        .bind(other)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO activity_type_rules (user_id, sport, sub_sport, watch_name, type_key, updated_at) VALUES (?, 1, 0, 'Padel', 'padel', 1790000500), (?, 1, 0, 'Golf', 'golf', 1790000500)")
+        .bind(a)
+        .bind(other)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+
     let cookie = e.login().await;
     let zip = download(&e, &cookie).await;
     Source {
@@ -361,7 +375,7 @@ async fn the_export_has_an_exact_part_with_only_the_users_own_rows() {
     assert_eq!(m["timezone"], "Europe/Copenhagen");
     assert_eq!(
         m["counts"],
-        json!({"files": 3, "workouts": 2, "body_measurements": 2, "strength_set_edits": 1, "settings": 5})
+        json!({"files": 3, "workouts": 2, "body_measurements": 2, "strength_set_edits": 1, "settings": 5, "activity_type_choices": 1, "activity_type_rules": 1})
     );
     assert!(m["schema_version"].as_i64().unwrap() >= 16);
 
@@ -395,6 +409,12 @@ async fn the_export_has_an_exact_part_with_only_the_users_own_rows() {
     assert_eq!(body[0]["weight_kg"], 80.25);
     assert_eq!(body[0]["waist_cm"], Value::Null);
     let edits = json_of(&z, "nimrag/strength_set_edits.json");
+    let choices = json_of(&z, "nimrag/activity_type_choices.json");
+    assert_eq!(choices.as_array().unwrap().len(), 1);
+    assert_eq!(choices[0]["type_key"], "padel");
+    let rules = json_of(&z, "nimrag/activity_type_rules.json");
+    assert_eq!(rules.as_array().unwrap().len(), 1);
+    assert_eq!(rules[0]["watch_name"], "Padel");
     assert_eq!(edits[0]["activity_ident"], "x:1");
     assert_eq!(
         edits[0]["fields"],
@@ -445,6 +465,11 @@ async fn a_restore_into_another_server_gives_the_same_files_counts_and_entries()
         json!({"added": 2, "already_here": 0})
     );
     assert_eq!(r["strength_set_edits"], json!({"applied": 1, "older": 0}));
+    assert_eq!(
+        r["activity_type_choices"],
+        json!({"applied": 1, "older": 0})
+    );
+    assert_eq!(r["activity_type_rules"], json!({"applied": 1, "older": 0}));
     assert_no_leftovers(&e2);
 
     // The same files with the same ledger details, owned by the restoring user.
@@ -498,6 +523,13 @@ async fn a_restore_into_another_server_gives_the_same_files_counts_and_entries()
     assert_eq!(rows(&s.e, body, a).await, rows(&e2, body, b).await);
     let edits = "SELECT activity_ident, set_idx, fields, updated_at FROM strength_set_overrides WHERE user_id = ?";
     assert_eq!(rows(&s.e, edits, a).await, rows(&e2, edits, b).await);
+    let choices =
+        "SELECT activity_ident, type_key, updated_at FROM activity_type_choices WHERE user_id = ?";
+    assert_eq!(rows(&s.e, choices, a).await, rows(&e2, choices, b).await);
+    assert_eq!(rows(&e2, choices, b).await.len(), 1);
+    let rules = "SELECT sport, sub_sport, watch_name, type_key, updated_at FROM activity_type_rules WHERE user_id = ?";
+    assert_eq!(rows(&s.e, rules, a).await, rows(&e2, rules, b).await);
+    assert_eq!(rows(&e2, rules, b).await.len(), 1);
     let settings = "SELECT key, value FROM user_settings WHERE user_id = ? ORDER BY key";
     let mut want = rows(&s.e, settings, a).await;
     want.retain(|r| !r.contains("junk"));
@@ -521,6 +553,11 @@ async fn a_restore_into_another_server_gives_the_same_files_counts_and_entries()
         json!({"added": 0, "already_here": 2})
     );
     assert_eq!(r["strength_set_edits"], json!({"applied": 0, "older": 1}));
+    assert_eq!(
+        r["activity_type_choices"],
+        json!({"applied": 0, "older": 1})
+    );
+    assert_eq!(r["activity_type_rules"], json!({"applied": 0, "older": 1}));
     assert_eq!(
         before,
         (

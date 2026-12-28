@@ -11,6 +11,7 @@
 
 pub mod account;
 pub mod activities;
+pub mod activity_types;
 pub mod admin;
 pub mod app;
 pub mod backups;
@@ -62,6 +63,7 @@ pub fn router() -> Router<AppState> {
         .merge(hrv::routes())
         .merge(health_status::routes())
         .merge(activities::routes())
+        .merge(activity_types::routes())
         .merge(records::routes())
         .merge(strength::routes())
         .merge(sleep::routes())
@@ -89,6 +91,8 @@ pub struct Ctx {
     pub prefs: Prefs,
     pub now: i64,
     pub uid: i64,
+    /// The owner's activity type choices and rules, loaded on first use ([`Ctx::types`]).
+    types: tokio::sync::OnceCell<activity_types::TypeChoices>,
 }
 
 impl Ctx {
@@ -98,7 +102,15 @@ impl Ctx {
             prefs: settings::load(&state.pool, uid).await?,
             now: state.now(),
             uid,
+            types: tokio::sync::OnceCell::new(),
         })
+    }
+    /// The owner's choices and rules for activity types, read once per request. Every reader that
+    /// needs an activity's type goes through this (see `activity_types.rs`).
+    pub async fn types(&self) -> Result<&activity_types::TypeChoices, ApiError> {
+        self.types
+            .get_or_try_init(|| activity_types::TypeChoices::load(self))
+            .await
     }
     pub fn tz(&self) -> Tz {
         self.prefs.tz
@@ -303,6 +315,9 @@ pub fn export_types(dir: &Path) -> anyhow::Result<()> {
         days::CalendarResponse,
         activities::ActivityList,
         activities::ActivityDetail,
+        activity_types::ActivityTypesResponse,
+        activity_types::ActivityTypePatch,
+        activity_types::ActivityTypeResponse,
         activities::TrackResponse,
         records::RecordsResponse,
         strength::StrengthResponse,

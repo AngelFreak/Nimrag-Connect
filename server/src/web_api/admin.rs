@@ -166,7 +166,12 @@ async fn counts(pool: &SqlitePool, uid: i64) -> Res<Counts> {
             .await?,
         files: one("SELECT COUNT(*) FROM file_owners WHERE user_id = ?").await?,
         body: one("SELECT COUNT(*) FROM body_measurements WHERE user_id = ?").await?,
-        edits: one("SELECT COUNT(*) FROM strength_set_overrides WHERE user_id = ?").await?,
+        edits: one(
+            "SELECT (SELECT COUNT(*) FROM strength_set_overrides WHERE user_id = ?1)
+                  + (SELECT COUNT(*) FROM activity_type_choices WHERE user_id = ?1)
+                  + (SELECT COUNT(*) FROM activity_type_rules WHERE user_id = ?1)",
+        )
+        .await?,
         workouts: one("SELECT COUNT(*) FROM workouts WHERE user_id = ?").await?,
         garmin: one("SELECT COUNT(*) FROM garmin_account WHERE user_id = ?").await? > 0,
     })
@@ -344,6 +349,8 @@ async fn delete_user(
         "DELETE FROM body_measurements WHERE user_id = ?",
         "DELETE FROM watch_battery WHERE user_id = ?",
         "DELETE FROM strength_set_overrides WHERE user_id = ?",
+        "DELETE FROM activity_type_choices WHERE user_id = ?",
+        "DELETE FROM activity_type_rules WHERE user_id = ?",
         "DELETE FROM workouts WHERE user_id = ?",
         "DELETE FROM garmin_uploads WHERE user_id = ?",
         "DELETE FROM garmin_night_checks WHERE user_id = ?",
@@ -494,6 +501,8 @@ async fn assign(
             "SELECT (SELECT COUNT(*) FROM user_settings WHERE user_id = ?1)
                   + (SELECT COUNT(*) FROM body_measurements WHERE user_id = ?1)
                   + (SELECT COUNT(*) FROM strength_set_overrides WHERE user_id = ?1)
+                  + (SELECT COUNT(*) FROM activity_type_choices WHERE user_id = ?1)
+                  + (SELECT COUNT(*) FROM activity_type_rules WHERE user_id = ?1)
                   + (SELECT COUNT(*) FROM garmin_account WHERE user_id = ?1)",
         )
         .bind(user.id)
@@ -509,6 +518,8 @@ async fn assign(
             "UPDATE user_settings SET user_id = ? WHERE user_id = 0",
             "UPDATE body_measurements SET user_id = ? WHERE user_id = 0",
             "UPDATE strength_set_overrides SET user_id = ? WHERE user_id = 0",
+            "UPDATE activity_type_choices SET user_id = ? WHERE user_id = 0",
+            "UPDATE activity_type_rules SET user_id = ? WHERE user_id = 0",
             "UPDATE garmin_account SET user_id = ? WHERE user_id = 0",
             "UPDATE garmin_uploads SET user_id = ? WHERE user_id = 0",
         ] {

@@ -3,7 +3,8 @@
 //! An activity's id is the SHA-256 of the file it came from. Strength totals
 //! apply the owner's set edits (see `strength.rs`).
 
-use super::{kind_of, round1, Ctx, TimedValue};
+use super::activity_types::{Coded, TypeFrom};
+use super::{round1, Ctx, TimedValue};
 use crate::api::{ApiError, AppState};
 use crate::auth::DataUser;
 use crate::settings::date_string;
@@ -28,8 +29,16 @@ pub fn routes() -> Router<AppState> {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct ActivityListItem {
     pub id: String,
-    /// run, walk, hike, cycle, swim, strength, training or other.
+    /// run, walk, hike, cycle, swim, strength, training or other (the effective type's kind).
     pub kind: String,
+    /// The activity's type (a key of `/api/activity-types`) with the owner's choice or rule applied.
+    pub type_key: String,
+    pub type_label: String,
+    pub type_group: String,
+    /// Who says so: the owner for this activity (`you`), the owner for what the watch recorded it
+    /// as (`rule`), the watch's sport (`watch`), the watch's own name for it (`name`), or nobody
+    /// Nimrag knows (`unknown`).
+    pub type_from: TypeFrom,
     pub sport_name: Option<String>,
     pub sub_sport_name: Option<String>,
     pub start: String,
@@ -79,6 +88,7 @@ type ListRow = (
     Option<f64>,
     Option<f64>,
     Option<f64>,
+    Option<String>,
 );
 
 /// Activity rows with their sessions summed (average HR weighted by timer time).
@@ -91,7 +101,8 @@ const ACTIVITY_SQL: &str =
             WHERE s.sha256 = a.sha256 AND avg_hr IS NOT NULL AND timer_s > 0),
         (SELECT MAX(max_hr) FROM activity_sessions s WHERE s.sha256 = a.sha256),
         (SELECT SUM(calories) FROM activity_sessions s WHERE s.sha256 = a.sha256),
-        (SELECT SUM(ascent_m) FROM activity_sessions s WHERE s.sha256 = a.sha256)";
+        (SELECT SUM(ascent_m) FROM activity_sessions s WHERE s.sha256 = a.sha256),
+        a.watch_name";
 
 pub fn pace(duration_s: Option<f64>, distance_m: Option<f64>) -> Option<f64> {
     match (duration_s, distance_m) {
@@ -100,14 +111,27 @@ pub fn pace(duration_s: Option<f64>, distance_m: Option<f64>) -> Option<f64> {
     }
 }
 
+/// What the type of a row is: its identity and watch code, and the effective type.
+fn coded_of_row(r: &ListRow) -> Coded {
+    Coded {
+        ident: r.1.clone(),
+        sport: r.3,
+        sport_name: r.4.clone(),
+        sub: r.5,
+        sub_name: r.6.clone(),
+        watch_name: r.14.clone(),
+    }
+}
+
 async fn item(ctx: &Ctx, r: ListRow) -> Res<Option<ActivityListItem>> {
+    let effective = coded_of_row(&r).effective(ctx.types().await?);
     let (
         id,
         ident,
         start,
-        sport,
+        _sport,
         sport_name,
-        sub,
+        _sub,
         sub_name,
         total_timer,
         timer,
@@ -116,9 +140,10 @@ async fn item(ctx: &Ctx, r: ListRow) -> Res<Option<ActivityListItem>> {
         max_hr,
         kcal,
         ascent,
+        _watch_name,
     ) = r;
     let Some(start) = start else { return Ok(None) };
-    let kind = kind_of(sport, sub);
+    let kind = effective.kind;
     let duration = timer.or(total_timer);
     let (mut sets, mut volume, mut exercises) = (None, None, None);
     if kind == "strength" {
@@ -130,6 +155,10 @@ async fn item(ctx: &Ctx, r: ListRow) -> Res<Option<ActivityListItem>> {
     Ok(Some(ActivityListItem {
         id,
         kind: kind.to_owned(),
+        type_key: effective.key.to_owned(),
+        type_label: effective.label,
+        type_group: effective.group.to_owned(),
+        type_from: effective.from,
         sport_name,
         sub_sport_name: sub_name,
         start: ctx.ts(start),
@@ -161,6 +190,21 @@ fn parse_before(ctx: &Ctx, s: &str) -> Res<i64> {
         .ok_or_else(|| ApiError::bad_request("before must be RFC 3339 or YYYY-MM-DD"))
 }
 
+/// The kinds the list can be filtered by (the chips that were always there).
+pub const KINDS: [&str; 8] = [
+    "run", "walk", "hike", "cycle", "swim", "strength", "training", "other",
+];
+
+/// Does an activity of this effective type pass `?type=`? A kind (`run`, `other`, ...) filters by
+/// kind; any other value is a type key (`padel`, `trail_running`).
+fn matches_filter(e: &super::activity_types::Effective, filter: &str) -> bool {
+    if KINDS.contains(&filter) {
+        e.kind == filter
+    } else {
+        e.key == filter
+    }
+}
+
 /// Newest first; `after` and `before` are unix seconds (start time `>= after`, `< before`).
 pub async fn list_items(
     ctx: &Ctx,
@@ -186,7 +230,8 @@ pub async fn list_items(
             break;
         }
         if let Some(k) = kind {
-            if kind_of(r.3, r.5) != k {
+            let e = coded_of_row(&r).effective(ctx.types().await?);
+            if !matches_filter(&e, k) {
                 continue;
             }
         }
@@ -209,11 +254,7 @@ async fn list(
         .transpose()?;
     let kind = p.kind.as_deref().filter(|k| *k != "all");
     if let Some(k) = kind {
-        if ![
-            "run", "walk", "hike", "cycle", "swim", "strength", "training", "other",
-        ]
-        .contains(&k)
-        {
+        if !KINDS.contains(&k) && super::activity_types::by_key(k).is_none() {
             return Err(ApiError::bad_request("unknown activity type"));
         }
     }
@@ -283,6 +324,11 @@ pub struct ActivityDetail {
     pub vo2max_derived: Option<f64>,
     pub has_track: bool,
     pub has_strength: bool,
+    /// The watch's own name for the activity, without a copy's number.
+    pub type_watch_name: Option<String>,
+    /// True when the owner may name everything recorded like this activity at once (same sport,
+    /// sub sport and watch name).
+    pub type_same_watch_ok: bool,
     pub hr_below_zone1_s: Option<f64>,
     pub hr_zones: Vec<ZoneTime>,
     pub laps: Vec<Lap>,
@@ -478,6 +524,9 @@ async fn detail(
             .bind(&id)
             .fetch_one(p)
             .await?;
+    let coded = super::activity_types::coded_of(&ctx, &id).await?;
+    let type_same_watch_ok = coded.rule_possible();
+    let type_watch_name = coded.code().name();
     let reps = if summary.kind == "strength" {
         let ident = super::strength::ident_of(&ctx, &id).await?;
         let sets = super::strength::load_sets(&ctx, &id, &ident).await?;
@@ -500,6 +549,8 @@ async fn detail(
         vo2max_derived: met.map(|m| round1(m * 3.5)),
         has_track,
         has_strength,
+        type_watch_name,
+        type_same_watch_ok,
         hr_below_zone1_s: below,
         hr_zones,
         laps,

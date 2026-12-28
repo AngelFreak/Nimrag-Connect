@@ -41,7 +41,7 @@
 
 pub mod import;
 pub mod records;
-mod rows;
+pub(crate) mod rows;
 
 use crate::derived::{self, activity, upsert_samples, wellness, V};
 use anyhow::Result;

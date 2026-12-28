@@ -109,8 +109,8 @@ pub async fn write(tx: &mut Transaction<'_, Sqlite>, sha256: &str, d: &Derived) 
         sqlx::query(
             "INSERT OR IGNORE INTO activities (sha256, activity_key, serial, time_created, ts,
                 start_ts, local_offset_s, total_timer_s, num_sessions, sport, sport_name,
-                sub_sport, sub_sport_name)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                sub_sport, sub_sport_name, watch_name)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(sha256)
         .bind(&x.activity_key)
@@ -125,6 +125,7 @@ pub async fn write(tx: &mut Transaction<'_, Sqlite>, sha256: &str, d: &Derived) 
         .bind(sport_name)
         .bind(sub)
         .bind(sub_name)
+        .bind(&x.watch_name)
         .execute(&mut **tx)
         .await?;
     }

@@ -44,6 +44,12 @@ pub(super) static MESSAGES: &[MessageInfo] = &[
             fe(22, "total_ascent", BaseType::Uint16, "uint16", None, None, Some("m"), false, &[], &[]),
             fe(23, "total_descent", BaseType::Uint16, "uint16", None, None, Some("m"), false, &[], &[]),
             fe(24, "total_training_effect", BaseType::Uint8, "uint8", Some(10.0), None, None, false, &[], &[]),
+            // E: session field 110 is a string, the name the watch shows for the activity in its list
+            // ("Run", "Bike", "Hike", "Pool Swim", "Strength", "Horseback", "Kayak", "Heart",
+            // "Health Snapshot": 35 files of the owner's watch, read with a raw decode and no profile,
+            // seen with sport codes 1, 2, 17, 5, 10, 27, 41, 0 and 60). Message 12 field 3 repeats it.
+            // The owner can name an activity freely on the watch, so it is any text.
+            fe(110, "watch_activity_name", BaseType::String, "string", None, None, None, false, &[], &[]),
             fe(124, "enhanced_avg_speed", BaseType::Uint32, "uint32", Some(1000.0), None, Some("m/s"), false, &[], &[]),
             fe(125, "enhanced_max_speed", BaseType::Uint32, "uint32", Some(1000.0), None, Some("m/s"), false, &[], &[]),
             fe(137, "total_anaerobic_training_effect", BaseType::Uint8, "uint8", Some(10.0), None, None, false, &[], &[]),

@@ -113,3 +113,131 @@ see each other's, records and predictions follow a change, delete/export/restore
 edit replay + state pull (also a state without the new fields). Web: titles, dialog, checkbox only
 when it may be used, filter chips, unknown hint. Generated TypeScript regenerated.
 Build and test with `NIMRAG_FIT_PROFILE=none` as well as the default.
+
+## Addendum 1 (2026-12-28): the full catalogue
+
+The owner: "Can we research and build more types into Nimrag?" This table REPLACES the one in
+section 1; everything else there stays (labels are ours, no codes are added from it).
+
+Sources: the activity lists in Garmin's public owner's manuals for Descent G2, Instinct 3,
+tactix 8 and Venu X1 (read 2026-12-28), which hold type names only, no numbers. Marked `+`: sports not in those
+lists, added because people do them here. Left out on purpose: watch apps that are not a sport
+(Tides, Track Me, Navigate, Project Wpt.), `Garmin Share`, `Tactical`, `Jumpmaster`.
+
+| group | types |
+| --- | --- |
+| running | running, trail_running, track_running, indoor_track_running, treadmill_running, indoor_running, virtual_running, ultra_running, obstacle_racing, running_with_dog, orienteering+ |
+| cycling | cycling, road_cycling, mountain_biking, gravel_cycling, indoor_cycling, virtual_cycling, bike_commuting, bike_touring, cyclocross, bmx, e_biking, e_mountain_biking, handcycling, indoor_handcycling, cycling_with_dog |
+| walking | walking, indoor_walking, walking_with_dog, nordic_walking+, hiking, hiking_with_dog, rucking, mountaineering, expedition, adventure_race |
+| gym | strength, cardio, hiit, cross_training+, elliptical, stair_climbing, floor_climbing, indoor_rowing, indoor_skiing, jump_rope, yoga, pilates, mobility, stretching+, dance+, gymnastics+ |
+| climbing | climbing, indoor_climbing, bouldering |
+| racket | padel, tennis, badminton, squash, table_tennis, pickleball, racquetball, platform_tennis, beach_tennis+ |
+| team | football, futsal+, handball+, basketball, volleyball, beach_volleyball+, floorball+, ice_hockey, field_hockey, rugby, american_football, baseball, softball, cricket, lacrosse, ultimate_disc |
+| swimming | pool_swimming, open_water_swimming, swimming, water_polo+, winter_bathing+ |
+| water | rowing, kayaking, paddling, stand_up_paddling, rafting (label "Whitewater"), sailing, sailing_expedition, surfing, windsurfing, kitesurfing, wakeboarding, wakesurfing, water_skiing, tubing, boating, fishing |
+| diving | snorkeling, scuba_diving, freediving |
+| winter | cross_country_skiing, skate_skiing, alpine_skiing, backcountry_skiing, snowboarding, backcountry_snowboarding, ice_skating, snowshoeing, skijoring, sledding+ |
+| combat | boxing, mixed_martial_arts, martial_arts+, fencing+ |
+| outdoor | golf, disc_golf, horse_riding, inline_skating, skateboarding+, archery, hunting, gardening+ |
+| motor | motorcycling, motocross, atv, overlanding, snowmobiling, flying |
+| mind | meditation, breathwork |
+| other | triathlon, swimrun, multisport, bowling+, gaming, training, other |
+
+Notes for the build:
+- `kind`: as before, by group and only for what already had that kind. running group -> run;
+  cycling group -> cycle; walking, indoor_walking, walking_with_dog, nordic_walking, rucking -> walk;
+  hiking, hiking_with_dog -> hike; pool_/open_water_/swimming -> swim; strength -> strength; training
+  as today; all others other. e-bikes: `kind` cycle for the page, but e_biking and
+  e_mountain_biking must not set cycling records. Check what the existing codes do today and
+  leave activities already recorded unchanged.
+- A glyph and a colour per group (new ones: racket, team, water, diving, winter, combat, climbing,
+  outdoor, motor, mind). Padel shares the racket glyph.
+- About 130 types: the dialog must stay quick to use. Search matches label and synonyms: give types a
+  short `aliases` list where people say it differently, including the Danish names (fodbold,
+  håndbold, svømning, løb, gåtur, cykling, styrketræning, ridning, vinterbadning, skiløb, klatring, roning,
+  soccer, spinning, paddle tennis -> padel, SUP). Match without accents and case.
+  Groups are collapsed by default under "Used before" and the search field.
+- Tests: every type has a glyph through its group; every alias points to one type only; "padel",
+  "paddle", "fodbold" and "handbold" find the right type.
+
+## Addendum 2 (2026-12-28): the watch's own name for the activity
+
+Evidence, from the owner's own watch files only (raw decode, no profile): message 18 (session)
+field 110, a string, holds the name of the activity as it stands in the watch's list. Seen with
+sport codes: 1 "Run" (16 files), 2 "Bike" (15), 17 "Hike" (3), 5 "Pool Swim" (3), 10 "Strength" (4), 27 "Horseback" (2),
+41 "Kayak" (1), 0 "Heart" (1), 60 "Health Snapshot" (1). Message 12 field 3 repeats it. The owner can name an
+activity on the watch freely (Instinct 2 manual, "Creating a Custom Activity"), and the watch may be
+set to another language.
+
+- Add the field to `profile_nimrag.rs` (own name: `watch_activity_name`) with this evidence as the
+  comment, and record it in docs/LICENSING.md's section on the map. Read it so that it works with
+  Nimrag's map AND with a generated profile, whatever that calls the field: go by message and field
+  number and require a string. Trim, drop control characters, at most 64 characters.
+- Store it with the derived activity (new nullable column in migration 0023) and have existing
+  files derived again by the mechanism the repo already uses for that; `fit_messages` keeps the raw
+  fields, so no upload is needed. Say in the report what the first start after the update does and
+  how long it takes on the sample data. The seed gets names too.
+- Which type (replaces "Order" in section 2):
+  1. the owner's choice for this activity;
+  2. the owner's rule;
+  3. a watch code Nimrag names. The name may only refine it within the same `kind` ("Trail Run" on a
+     running code -> trail_running); it never changes the kind;
+  4. generic or unnamed code: the name, matched to a label or alias ("Padel" -> padel). A copy's
+     number is ignored: "Bike(2)" reads "Bike";
+  5. no match: type `other`, but the title is the watch's name ("Heart"), not "Other";
+  6. no name either: "Other" with the "Choose type" hint.
+  Match whole names only, without case and accents. `type_from` gains "name" (4 and 5).
+- Aliases: Garmin's own short names from the manuals' lists ("Bike", "Bike Indoor", "Pool Swim",
+  "Open Water", "MTB", "eBike", "eMTB", "Row Indoor", "Stair Stepper", "XC Classic Ski", "SUP",
+  "Soccer/Football", "Horseback", "Track Run", "Walk Indoor" ...) plus the Danish ones.
+- Rules get the name as part of their key: `activity_type_rules (user_id, sport, sub_sport,
+  watch_name, type_key, updated_at)`, `watch_name` '' when there is none. So an "Other" copy named
+  "Heart" can have a rule too. `same_code` is called `same_watch_activity` in the API; refused only
+  when the code is generic AND there is no name (or the name is itself an alias of `other`). Checkbox text: "Use this for all
+  activities recorded as “Heart” on the watch".
+- New catalogue type `health_snapshot` (group other, label "Health Snapshot"): it is a two-minute
+  measurement, so it stays in the list but is left out of records and training counts.
+- Tests: each of the nine names above; "Padel" on a generic and on an unknown code; "Bike(2)"; a
+  custom name on a running code stays a run; a rule by name; a file without the field.
+
+## Addendum 3 (2026-12-28): additions from open lists. The catalogue is frozen after this
+
+The owner: "use the open data you can find, also from Strava etc." Compared with addendum 1: Strava's
+public API reference (SportType), Android Health Connect (ExerciseSessionRecord), Apple HealthKit
+(HKWorkoutActivityType), Gadgetbridge's ActivityKind (names only; its Garmin code numbers are NOT
+used, see docs/LICENSING.md rule 3) and OpenStreetMap's `sport` values. Only names were taken. Single exercises
+(push-ups, plank), sleep and app states are left out.
+
+ADD to the groups of addendum 1:
+
+| group | added types |
+| --- | --- |
+| running | cross_country_running, track_and_field, hybrid_racing |
+| cycling | recumbent_cycling, downhill_biking |
+| walking | race_walking, geocaching |
+| gym | core_training, functional_training, weightlifting, calisthenics, aerobics, step_aerobics, boot_camp, circuit_training, barre, trampoline, physical_therapy, virtual_rowing, zumba, ballet, ballroom_dancing, pole_dance |
+| team | beach_football, beach_handball, australian_football, gaelic_football, netball, korfball, roller_hockey, dodgeball, tug_of_war |
+| swimming | water_aerobics, artistic_swimming, fin_swimming |
+| water | canoeing, dragon_boating, jet_skiing |
+| winter | biathlon, curling, roller_skiing, snowkiting |
+| combat | kickboxing, muay_thai, judo, karate, taekwondo, jujitsu, wrestling, kendo |
+| outdoor | roller_skating, parkour, shooting, paintball, laser_tag, petanque, croquet, mini_golf, kick_scooter |
+| motor | karting, auto_racing (and move `flying` to air) |
+| air (new group) | flying, paragliding, hang_gliding, skydiving |
+| wheelchair (new group) | wheelchair_walking, wheelchair_running |
+| mind | tai_chi |
+| games (new group) | bowling (moved from other), billiards, darts, table_football, shuffleboard, chess, gaming (moved from other) |
+
+- `kind`: cross_country_running, track_and_field -> run (track_and_field without records), recumbent_cycling, downhill_biking
+  -> cycle; race_walking -> walk; everything else added here -> other. Wheelchair types are other:
+  their pace must not set running or walking records.
+- Aliases also cover the other services' names, split at capitals and underscores and compared without
+  spaces, so a file or import that says it their way is recognised: Strava (`WeightTraining`,
+  `NordicSki`, `IceSkate`, `EBikeRide`, `Kitesurf`, `Workout` -> training, `Crossfit` -> cross_training,
+  `HybridRacing`, `Velomobile` -> recumbent_cycling, `PhysicalTherapy` ...), Health Connect
+  (`BIKING_STATIONARY`, `ROWING_MACHINE`, `FRISBEE_DISC`, `GUIDED_BREATHING` ...) and Apple
+  (`traditionalStrengthTraining`, `downhillSkiing`, `equestrianSports`, `mindAndBody` -> meditation ...).
+  "spinning" -> indoor_cycling, "Hyrox" -> hybrid_racing. Test: every Strava SportType and
+  every Health Connect type resolves to a type (write the names in the test).
+- Danish aliases for the added ones where the word differs (dart, kegle/bowling, brydning, rulleskøjter,
+  rulleski, faldskærm, kano, vandgymnastik, atletik, orienteringsløb, petanque ...).

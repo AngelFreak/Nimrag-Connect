@@ -3,6 +3,9 @@
 export type { AboutResponse } from "./AboutResponse";
 export type { ActivityDetail } from "./ActivityDetail";
 export type { ActivityList } from "./ActivityList";
+export type { ActivityTypePatch } from "./ActivityTypePatch";
+export type { ActivityTypeResponse } from "./ActivityTypeResponse";
+export type { ActivityTypesResponse } from "./ActivityTypesResponse";
 export type { AppLoginRequest } from "./AppLoginRequest";
 export type { AppLoginResponse } from "./AppLoginResponse";
 export type { AppResumeRequest } from "./AppResumeRequest";

@@ -178,6 +178,42 @@ fn session_and_record_names_and_scales() {
     assert!((i[1].number("enhanced_altitude").unwrap() - (2581.0 / 5.0 - 500.0)).abs() < 1e-9);
 }
 
+/// The activity row of a file with one session (field 110 is the watch's own name when given) and an activity message.
+fn activity_row_of(name: Option<&'static str>) -> nimrag_core::derive::activity::ActivityRow {
+    let mut session: Vec<(u8, Fv)> = vec![
+        (253, Fv::U32(T)),
+        (5, Fv::U8(0)),
+        (6, Fv::U8(0)),
+        (7, Fv::U32(60_000)),
+    ];
+    if let Some(n) = name {
+        session.push((110, Fv::Str(n, 32)));
+    }
+    let bytes = FitBuilder::new()
+        .message(0, &[(3, Fv::U32(12345)), (4, Fv::U32(T - 100))])
+        .message(18, &session)
+        .message(34, &[(253, Fv::U32(T)), (1, Fv::U16(1)), (5, Fv::U32(T))])
+        .build();
+    let d = decode(&bytes);
+    assert_eq!(d.files.len(), 1, "{:?}", d.error);
+    derive(&d.files[0])
+        .unwrap()
+        .activity
+        .activity
+        .expect("an activity row")
+}
+
+#[test]
+fn the_watchs_own_activity_name_is_session_field_110() {
+    let row = activity_row_of(Some("Padel (2)"));
+    assert_eq!(row.watch_name.as_deref(), Some("Padel (2)"));
+    // Blank, or only control characters, is no name; a file without the field has none.
+    assert_eq!(activity_row_of(Some("   ")).watch_name, None);
+    assert_eq!(activity_row_of(None).watch_name, None);
+    // The sport and sub sport still come as before.
+    assert_eq!(activity_row_of(Some("Padel")).sport.code, Some(0));
+}
+
 #[test]
 fn stress_respiration_and_heart_rate_scales() {
     let i = interpreted(

@@ -16,6 +16,7 @@ The person's own data, through the same API the web app already uses:
 | settings (goals, timezone, Home cards, …) | `PATCH /api/settings` |
 | weight and body entries | `POST /api/body`, `DELETE /api/body/{id}` |
 | strength session edits | `PATCH /api/activities/{id}/strength` |
+| an activity's type (own choice, or a rule for one watch name) | `PATCH /api/activities/{id}/type` |
 | workouts | `POST /api/workouts`, `PUT/DELETE /api/workouts/{id}`, `POST/DELETE /api/workouts/{id}/send` |
 
 Everything else stays online-only and keeps a clear 403 message ("needs the server: … "): sign-in,
@@ -58,7 +59,7 @@ empty** (otherwise a pull would undo edits not yet sent).
    - rows created on the phone (workouts, body entries): from an id map (`edit_id_map`, `local id ->
      server id`) filled from each create's 2xx answer (its `id`). A create the server refused maps to
      nothing: later changes of that row are dropped (and reported) without being sent;
-   - activities: by a key both sides share. **Wire form: `/api/activities/{sha256}@{start}/strength`**,
+   - activities: by a key both sides share. **Wire form: `/api/activities/{sha256}@{start}/strength` (and `/type`)**,
      where `{sha256}` is the activity's id (the hash of its watch file, the same on the phone and on
      the server because the server got the file from the phone) and `{start}` is the activity's
      start time in unix seconds (`activities.start_ts`). The server uses the hash when this user has
@@ -83,10 +84,13 @@ and answers 503 if it cannot; that is retried like any 5xx.
 
 `POST /api/device/edits` and `GET /api/device/state`, phone token (`Authorization: Bearer`), no CSRF
 header, a token without a user gets 403. `GET /api/device/state` answers
-`{version: 1, settings: {key: text}, workouts: [row], body: [row], strength: [row]}` with the stored
+`{version: 1, settings: {key: text}, workouts: [row], body: [row], strength: [row], activity_type_choices: [row], activity_type_rules: [row]}` with the stored
 rows (ids included): `user_settings` for `timezone`, `step_goal`, `intensity_goal_min`, `sleep_need_min`, `home_cards`;
 `workouts` with `definition` as JSON text and the send state columns; `body_measurements`;
-`strength_set_overrides` (`activity_ident`, `set_idx`, `fields` as JSON text, `updated_at`).
+`strength_set_overrides` (`activity_ident`, `set_idx`, `fields` as JSON text, `updated_at`);
+`activity_type_choices` (`activity_ident`, `type_key`, `updated_at`); `activity_type_rules` (`sport`, `sub_sport`,
+`watch_name`, `type_key`, `updated_at`; -1 = missing). The two type lists are optional: a state without them
+leaves the phone's rows alone, and a phone that sends none is not touched.
 
 ## FFI
 

@@ -306,15 +306,20 @@ async fn calendar(
             }
         })
         .collect();
+    // A health snapshot is listed on its day but is not a training session.
     let strength = acts.iter().filter(|a| a.kind == "strength").count() as u32;
+    let snapshots = acts
+        .iter()
+        .filter(|a| a.type_key == "health_snapshot")
+        .count() as u32;
     Ok(Json(CalendarResponse {
         sample: ctx.sample(),
         month: format!("{:04}-{:02}", first.year(), first.month()),
         days,
         totals: CalendarTotals {
-            activities: acts.len() as u32,
+            activities: acts.len() as u32 - snapshots,
             strength_sessions: strength,
-            cardio_sessions: acts.len() as u32 - strength,
+            cardio_sessions: acts.len() as u32 - snapshots - strength,
         },
     }))
 }

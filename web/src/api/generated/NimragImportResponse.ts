@@ -20,6 +20,14 @@ settings_applied: number,
  */
 settings_skipped: number, workouts: NimragImportAdded, body_measurements: NimragImportAdded, strength_set_edits: NimragImportEdits, 
 /**
+ * The types the person gave single activities.
+ */
+activity_type_choices: NimragImportEdits, 
+/**
+ * The types the person gave watch codes.
+ */
+activity_type_rules: NimragImportEdits, 
+/**
  * Up to 20 short texts for what was refused or left out.
  */
 errors: Array<string>, };

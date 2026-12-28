@@ -791,76 +791,91 @@ fn sleep_detail(data: &Value, p: &mut Parsed) -> R {
 // ---- sport names ------------------------------------------------------------------------------
 
 /// FIT `sport` codes by name (the SDK's public enum; the names the decoded messages carry).
-pub fn sport_code(name: &str) -> Option<i64> {
-    Some(match name {
-        "generic" => 0,
-        "running" => 1,
-        "cycling" => 2,
-        "transition" => 3,
-        "fitness_equipment" => 4,
-        "swimming" => 5,
-        "basketball" => 6,
-        "soccer" => 7,
-        "tennis" => 8,
-        "training" => 10,
-        "walking" => 11,
-        "cross_country_skiing" => 12,
-        "alpine_skiing" => 13,
-        "snowboarding" => 14,
-        "rowing" => 15,
-        "mountaineering" => 16,
-        "hiking" => 17,
-        "multisport" => 18,
-        "paddling" => 19,
-        "e_biking" => 21,
-        "boating" => 23,
-        "golf" => 25,
-        "horseback_riding" => 27,
-        "fishing" => 29,
-        "inline_skating" => 30,
-        "rock_climbing" => 31,
-        "sailing" => 32,
-        "ice_skating" => 33,
-        "snowshoeing" => 35,
-        "stand_up_paddleboarding" => 37,
-        "surfing" => 38,
-        "kayaking" => 41,
-        "rafting" => 42,
-        "boxing" => 47,
-        "hiit" => 62,
-        "dance" => 83,
-        _ => return None,
-    })
-}
+/// The one table of these numbers: the lookups below read it in both directions.
+const SPORTS: &[(&str, i64)] = &[
+    ("generic", 0),
+    ("running", 1),
+    ("cycling", 2),
+    ("transition", 3),
+    ("fitness_equipment", 4),
+    ("swimming", 5),
+    ("basketball", 6),
+    ("soccer", 7),
+    ("tennis", 8),
+    ("training", 10),
+    ("walking", 11),
+    ("cross_country_skiing", 12),
+    ("alpine_skiing", 13),
+    ("snowboarding", 14),
+    ("rowing", 15),
+    ("mountaineering", 16),
+    ("hiking", 17),
+    ("multisport", 18),
+    ("paddling", 19),
+    ("e_biking", 21),
+    ("boating", 23),
+    ("golf", 25),
+    ("horseback_riding", 27),
+    ("fishing", 29),
+    ("inline_skating", 30),
+    ("rock_climbing", 31),
+    ("sailing", 32),
+    ("ice_skating", 33),
+    ("snowshoeing", 35),
+    ("stand_up_paddleboarding", 37),
+    ("surfing", 38),
+    ("kayaking", 41),
+    ("rafting", 42),
+    ("boxing", 47),
+    ("hiit", 62),
+    ("dance", 83),
+];
 
 /// FIT `sub_sport` codes by name.
+const SUB_SPORTS: &[(&str, i64)] = &[
+    ("generic", 0),
+    ("treadmill", 1),
+    ("street", 2),
+    ("trail", 3),
+    ("track", 4),
+    ("spin", 5),
+    ("indoor_cycling", 6),
+    ("road", 7),
+    ("mountain", 8),
+    ("indoor_rowing", 14),
+    ("elliptical", 15),
+    ("stair_climbing", 16),
+    ("lap_swimming", 17),
+    ("open_water", 18),
+    ("flexibility_training", 19),
+    ("strength_training", 20),
+    ("cardio_training", 26),
+    ("indoor_walking", 27),
+    ("yoga", 43),
+    ("pilates", 44),
+    ("indoor_running", 45),
+    ("gravel_cycling", 46),
+    ("virtual_activity", 58),
+];
+
+/// The code of a sport name.
+pub fn sport_code(name: &str) -> Option<i64> {
+    SPORTS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
+}
+
+/// The name of a sport code, when this table has one.
+pub fn sport_name_of(code: i64) -> Option<&'static str> {
+    SPORTS.iter().find(|(_, c)| *c == code).map(|(n, _)| *n)
+}
+
+/// The code of a sub-sport name.
 pub fn sub_sport_code(name: &str) -> Option<i64> {
-    Some(match name {
-        "generic" => 0,
-        "treadmill" => 1,
-        "street" => 2,
-        "trail" => 3,
-        "track" => 4,
-        "spin" => 5,
-        "indoor_cycling" => 6,
-        "road" => 7,
-        "mountain" => 8,
-        "indoor_rowing" => 14,
-        "elliptical" => 15,
-        "stair_climbing" => 16,
-        "lap_swimming" => 17,
-        "open_water" => 18,
-        "flexibility_training" => 19,
-        "strength_training" => 20,
-        "cardio_training" => 26,
-        "indoor_walking" => 27,
-        "yoga" => 43,
-        "pilates" => 44,
-        "indoor_running" => 45,
-        "gravel_cycling" => 46,
-        "virtual_activity" => 58,
-        _ => return None,
-    })
+    SUB_SPORTS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
+}
+
+/// The name of a sub-sport code, when this table has one.
+pub fn sub_sport_name_of(code: i64) -> Option<&'static str> {
+    SUB_SPORTS.iter().find(|(_, c)| *c == code).map(|(n, _)| *n)
 }
 
 fn coded(name: Option<&str>, code: fn(&str) -> Option<i64>) -> Coded {
@@ -1200,6 +1215,7 @@ fn activity(data: &Value, tz: Tz, p: &mut Parsed) -> R {
         start_ts: Some(start_ts),
         sport: first.sport.clone(),
         sub_sport: first.sub_sport.clone(),
+        watch_name: None,
     });
     p.derived.activity.sessions = sessions;
     let metrics = ActivityMetrics {
@@ -1242,6 +1258,7 @@ fn activity_summary(data: &Value, tz: Tz, p: &mut Parsed) -> R {
         start_ts: Some(start),
         sport,
         sub_sport: sub,
+        watch_name: None,
     });
     p.derived.activity.sessions = vec![SessionRow {
         s: row,

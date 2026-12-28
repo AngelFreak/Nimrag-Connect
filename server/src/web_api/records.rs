@@ -9,7 +9,8 @@
 //! A record is held by the activity with the best value, the earlier one when two are equal.
 //! `previous` is the best value among the activities (or days) before the holder.
 
-use super::{daily, kind_of, Ctx};
+use super::activity_types::Code;
+use super::{daily, Ctx};
 use crate::api::{ApiError, AppState};
 use crate::auth::DataUser;
 use crate::settings::date_string;
@@ -202,7 +203,9 @@ pub fn efforts_of_points(kind: &str, points: &[(i64, f64)]) -> Vec<(&'static str
         .collect()
 }
 
-/// Cached efforts of the user's runs and rides, computing (and storing) the ones missing.
+/// Cached efforts of the user's runs and rides, computing (and storing) the ones missing. A file
+/// is cached with the efforts of both a run and a ride, whatever it is now, so changing its type
+/// never meets a cache of the old one; which of them count is decided by the effective kind.
 pub(super) async fn load_efforts(
     ctx: &Ctx,
     acts: &[Act],
@@ -246,7 +249,9 @@ pub(super) async fn load_efforts(
         .bind(&a.id)
         .fetch_all(pool)
         .await?;
-        let found = efforts_of_points(a.kind, &points);
+        // Both sets: the cache is per file, and the owner can change a run into a ride later.
+        let mut found = efforts_of_points("run", &points);
+        found.extend(efforts_of_points("cycle", &points));
         let mut tx = pool.begin().await?;
         for (key, secs) in &found {
             sqlx::query(
@@ -288,13 +293,17 @@ pub(super) async fn load_acts(ctx: &Ctx) -> Res<Vec<Act>> {
         Option<i64>,
         Option<String>,
         Option<i64>,
+        Option<String>,
         Option<f64>,
+        String,
+        Option<String>,
         Option<f64>,
         Option<f64>,
         Option<f64>,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT a.sha256, a.start_ts, a.sport, a.sport_name, a.sub_sport, a.total_timer_s,
+        "SELECT a.sha256, a.start_ts, a.sport, a.sport_name, a.sub_sport, a.sub_sport_name, a.total_timer_s,
+            COALESCE(a.activity_key, a.sha256), a.watch_name,
             (SELECT SUM(timer_s) FROM activity_sessions s WHERE s.sha256 = a.sha256),
             (SELECT SUM(distance_m) FROM activity_sessions s WHERE s.sha256 = a.sha256),
             (SELECT SUM(ascent_m) FROM activity_sessions s WHERE s.sha256 = a.sha256)
@@ -305,17 +314,53 @@ pub(super) async fn load_acts(ctx: &Ctx) -> Res<Vec<Act>> {
     .bind(ctx.uid)
     .fetch_all(&ctx.pool)
     .await?;
+    let types = ctx.types().await?;
     Ok(rows
         .into_iter()
         .map(
-            |(id, start, sport, sport_name, sub, total, timer, dist, ascent)| Act {
+            |(
                 id,
-                kind: kind_of(sport, sub),
-                sport_name,
                 start,
-                duration_s: timer.or(total),
-                distance_m: dist,
-                ascent_m: ascent,
+                sport,
+                sport_name,
+                sub,
+                sub_name,
+                total,
+                ident,
+                watch_name,
+                timer,
+                dist,
+                ascent,
+            )| {
+                // The effective type, so a run changed to a walk leaves the run records. An
+                // e-bike is a ride on its page but sets no cycling record, track and field (laps
+                // on a track) no run record, and a health
+                // snapshot (two minutes) counts for nothing.
+                let e = types.resolve(&Code {
+                    ident: &ident,
+                    sport,
+                    sport_name: sport_name.as_deref(),
+                    sub,
+                    sub_name: sub_name.as_deref(),
+                    watch_name: watch_name.as_deref(),
+                });
+                let kind = if matches!(
+                    e.key,
+                    "e_biking" | "e_mountain_biking" | "health_snapshot" | "track_and_field"
+                ) {
+                    "other"
+                } else {
+                    e.kind
+                };
+                Act {
+                    id,
+                    kind,
+                    sport_name,
+                    start,
+                    duration_s: timer.or(total),
+                    distance_m: dist,
+                    ascent_m: ascent,
+                }
             },
         )
         .collect())

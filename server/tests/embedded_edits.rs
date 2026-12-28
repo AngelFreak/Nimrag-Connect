@@ -658,6 +658,8 @@ fn a_change_still_being_made_blocks_the_ones_after_it_and_a_pull() {
             workouts: vec![],
             body: vec![],
             strength: vec![],
+            activity_type_choices: None,
+            activity_type_rules: None,
         };
         assert!(!nimrag_server::outbox::apply_state(pool, uid, &state)
             .await

@@ -7,7 +7,8 @@
 //! originals/<sha256>.fit  the user's original files, byte for byte; the name is the stored name
 //! nimrag/manifest.json    format, version and counts (see `docs/design/export-restore.md`)
 //! nimrag/files.json       every original with its exact ledger metadata
-//! nimrag/settings.json, workouts.json, body_measurements.json, strength_set_edits.json
+//! nimrag/settings.json, workouts.json, body_measurements.json, strength_set_edits.json,
+//! activity_type_choices.json, activity_type_rules.json
 //!                         what the person entered, exact (times are Unix seconds)
 //! ```
 //!
@@ -92,6 +93,10 @@ pub struct Counts {
     pub strength_set_edits: u64,
     #[serde(default)]
     pub settings: u64,
+    #[serde(default)]
+    pub activity_type_choices: u64,
+    #[serde(default)]
+    pub activity_type_rules: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -149,6 +154,26 @@ pub struct StrengthEditJson {
     pub activity_ident: String,
     pub set_idx: i64,
     pub fields: serde_json::Value,
+    pub updated_at: i64,
+}
+
+/// The type the person gave one activity (`activity_ident` as in the strength edits).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TypeChoiceJson {
+    pub activity_ident: String,
+    pub type_key: String,
+    pub updated_at: i64,
+}
+
+/// The type the person gave every activity recorded as one thing on the watch: sport and sub sport
+/// (-1: none) and the watch's own name for it ('' when it has none).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TypeRuleJson {
+    pub sport: i64,
+    pub sub_sport: i64,
+    #[serde(default)]
+    pub watch_name: String,
+    pub type_key: String,
     pub updated_at: i64,
 }
 
@@ -335,6 +360,26 @@ static TABLES: &[Table] = &[
             c("updated", "updated_at", Time),
         ],
         from: "FROM strength_set_overrides WHERE user_id = ? ORDER BY activity_ident, set_idx",
+    },
+    Table {
+        file: "activity_type_choices",
+        cols: &[
+            c("activity", "activity_ident", Text),
+            c("type", "type_key", Text),
+            c("updated", "updated_at", Time),
+        ],
+        from: "FROM activity_type_choices WHERE user_id = ? ORDER BY activity_ident",
+    },
+    Table {
+        file: "activity_type_rules",
+        cols: &[
+            c("sport_code", "sport", Int),
+            c("sub_sport_code", "sub_sport", Int),
+            c("watch_name", "watch_name", Text),
+            c("type", "type_key", Text),
+            c("updated", "updated_at", Time),
+        ],
+        from: "FROM activity_type_rules WHERE user_id = ? ORDER BY sport, sub_sport",
     },
     Table {
         file: "workouts",
@@ -953,6 +998,50 @@ impl<W: Write> Exporter<'_, W> {
             .start_file("nimrag/strength_set_edits.json", self.opts)?;
         serde_json::to_writer(&mut self.zip, &edits)?;
 
+        let type_choices: Vec<TypeChoiceJson> = rt
+            .block_on(
+                sqlx::query_as::<_, (String, String, i64)>(
+                    "SELECT activity_ident, type_key, updated_at
+                     FROM activity_type_choices WHERE user_id = ? ORDER BY activity_ident",
+                )
+                .bind(uid)
+                .fetch_all(pool),
+            )?
+            .into_iter()
+            .map(|(activity_ident, type_key, updated_at)| TypeChoiceJson {
+                activity_ident,
+                type_key,
+                updated_at,
+            })
+            .collect();
+        self.zip
+            .start_file("nimrag/activity_type_choices.json", self.opts)?;
+        serde_json::to_writer(&mut self.zip, &type_choices)?;
+
+        let type_rules: Vec<TypeRuleJson> = rt
+            .block_on(
+                sqlx::query_as::<_, (i64, i64, String, String, i64)>(
+                    "SELECT sport, sub_sport, watch_name, type_key, updated_at
+                     FROM activity_type_rules WHERE user_id = ? ORDER BY sport, sub_sport",
+                )
+                .bind(uid)
+                .fetch_all(pool),
+            )?
+            .into_iter()
+            .map(
+                |(sport, sub_sport, watch_name, type_key, updated_at)| TypeRuleJson {
+                    sport,
+                    sub_sport,
+                    watch_name,
+                    type_key,
+                    updated_at,
+                },
+            )
+            .collect();
+        self.zip
+            .start_file("nimrag/activity_type_rules.json", self.opts)?;
+        serde_json::to_writer(&mut self.zip, &type_rules)?;
+
         let schema_version: Option<i64> = rt
             .block_on(
                 sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations WHERE success = 1")
@@ -975,6 +1064,8 @@ impl<W: Write> Exporter<'_, W> {
                 body_measurements: body.len() as u64,
                 strength_set_edits: edits.len() as u64,
                 settings: settings.len() as u64,
+                activity_type_choices: type_choices.len() as u64,
+                activity_type_rules: type_rules.len() as u64,
             },
         };
         self.zip.start_file(MANIFEST_NAME, self.opts)?;
@@ -1005,8 +1096,8 @@ impl<W: Write> Exporter<'_, W> {
              - activity_time_in_zone has the seconds in each heart rate zone as a JSON list.\n\
              \n\
              nimrag/      the same data again, exact, in JSON: the manifest, every original with the\n\
-             \x20            details Nimrag keeps about it, your settings, workouts, body measurements and\n\
-             \x20            strength set edits. Times there are Unix seconds (UTC). Nimrag reads this part\n\
+             \x20            details Nimrag keeps about it, your settings, workouts, body measurements,\n\
+             \x20            strength set edits and activity types. Times there are Unix seconds (UTC). Nimrag reads this part\n\
              \x20            to restore your data; the CSV files are for spreadsheets.\n\
              \n\
              Restoring: sign in to a Nimrag server, open Profile, then Restore from a Nimrag export,\n\

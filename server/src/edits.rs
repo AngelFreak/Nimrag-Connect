@@ -8,7 +8,7 @@
 //!   -> the status and body the normal handler gave, as the token's user
 //!      400 not an edit a phone may send, 401 no token, 403 token without a user
 //! GET  /api/device/state   (device token)
-//!   -> DeviceState: the user's settings, workouts, body entries and strength edits
+//!   -> DeviceState: the user's settings, workouts, body entries, strength edits and activity types
 //! ```
 //!
 //! [`Edit::parse`] is the allowlist, shared by both ends: the phone's copy accepts exactly these
@@ -109,6 +109,8 @@ pub enum Edit<'a> {
     BodyCreate,
     BodyDelete(i64),
     Strength(ActivityRef<'a>),
+    /// `PATCH /api/activities/{id}/type`: the owner's choice or rule for an activity's type.
+    ActivityType(ActivityRef<'a>),
     WorkoutCreate,
     WorkoutUpdate(i64),
     WorkoutDelete(i64),
@@ -127,6 +129,9 @@ impl<'a> Edit<'a> {
             (&Method::PATCH, ["api", "activities", a, "strength"]) => {
                 Self::Strength(ActivityRef::parse(a)?)
             }
+            (&Method::PATCH, ["api", "activities", a, "type"]) => {
+                Self::ActivityType(ActivityRef::parse(a)?)
+            }
             (&Method::POST, ["api", "workouts"]) => Self::WorkoutCreate,
             (&Method::PUT, ["api", "workouts", id]) => Self::WorkoutUpdate(number(id)?),
             (&Method::DELETE, ["api", "workouts", id]) => Self::WorkoutDelete(number(id)?),
@@ -143,6 +148,7 @@ impl<'a> Edit<'a> {
             Self::BodyCreate => "/api/body".into(),
             Self::BodyDelete(id) => format!("/api/body/{id}"),
             Self::Strength(a) => format!("/api/activities/{}/strength", a.segment()),
+            Self::ActivityType(a) => format!("/api/activities/{}/type", a.segment()),
             Self::WorkoutCreate => "/api/workouts".into(),
             Self::WorkoutUpdate(id) | Self::WorkoutDelete(id) => format!("/api/workouts/{id}"),
             Self::WorkoutSend(id) | Self::WorkoutUnsend(id) => format!("/api/workouts/{id}/send"),
@@ -333,6 +339,11 @@ async fn apply(
             start_ts: None,
         })
         .path(),
+        Edit::ActivityType(a) => Edit::ActivityType(ActivityRef {
+            sha256: &resolve_activity(&state, uid, &a).await?,
+            start_ts: None,
+        })
+        .path(),
         other => other.path(),
     };
     let body = if edit == Edit::BodyCreate {
@@ -389,6 +400,32 @@ pub struct DeviceState {
     pub workouts: Vec<StateWorkout>,
     pub body: Vec<StateBody>,
     pub strength: Vec<StateStrength>,
+    /// The owner's type choices and rules. Absent in an older server's answer: the phone then
+    /// leaves its own rows alone (`None`), where an empty list would clear them.
+    #[serde(default)]
+    pub activity_type_choices: Option<Vec<StateTypeChoice>>,
+    #[serde(default)]
+    pub activity_type_rules: Option<Vec<StateTypeRule>>,
+}
+
+/// One activity's type, keyed as the server keys it (`activity_key`, else the file hash).
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct StateTypeChoice {
+    pub activity_ident: String,
+    pub type_key: String,
+    pub updated_at: i64,
+}
+
+/// The type of every activity recorded as one thing on the watch: sport and sub sport (-1: none)
+/// and the watch's own name for it ('' when it has none).
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct StateTypeRule {
+    pub sport: i64,
+    pub sub_sport: i64,
+    #[serde(default)]
+    pub watch_name: String,
+    pub type_key: String,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -457,6 +494,20 @@ async fn state(device: Device, State(state): State<AppState>) -> Res<Json<Device
     .bind(uid)
     .fetch_all(pool)
     .await?;
+    let choices = sqlx::query_as::<_, StateTypeChoice>(
+        "SELECT activity_ident, type_key, updated_at FROM activity_type_choices
+         WHERE user_id = ? ORDER BY activity_ident",
+    )
+    .bind(uid)
+    .fetch_all(pool)
+    .await?;
+    let rules = sqlx::query_as::<_, StateTypeRule>(
+        "SELECT sport, sub_sport, watch_name, type_key, updated_at FROM activity_type_rules
+         WHERE user_id = ? ORDER BY sport, sub_sport",
+    )
+    .bind(uid)
+    .fetch_all(pool)
+    .await?;
     Ok(Json(DeviceState {
         version: STATE_VERSION,
         settings: settings
@@ -466,6 +517,8 @@ async fn state(device: Device, State(state): State<AppState>) -> Res<Json<Device
         workouts,
         body,
         strength,
+        activity_type_choices: Some(choices),
+        activity_type_rules: Some(rules),
     }))
 }
 
@@ -474,7 +527,7 @@ pub fn needs_server() -> Response {
     ApiError::new(
         StatusCode::FORBIDDEN,
         "this needs the server: the phone's copy only takes changes to settings, body entries, \
-         strength sets and workouts; do this when the server is reachable",
+         strength sets, activity types and workouts; do this when the server is reachable",
     )
     .into_response()
 }

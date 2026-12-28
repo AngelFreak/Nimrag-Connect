@@ -248,11 +248,13 @@ duplicates and appends cards missing from `order`).
 | `GET /api/about` | `{ version }`: the server's version, for the Profile page's About row; any signed-in session (user or admin), `401` otherwise |
 | `GET /api/today` | the Today page: In focus (energy, last night, HRV), every At a glance card, last activity, training this week, `yesterday`, `last_7_days` |
 | `GET /api/days/{date}` | one day: heart rate, stress, energy, steps, intensity, breathing and blood oxygen (day figures and means per hour), the night that began that day, activities |
-| `GET /api/activities?type=&before=&limit=` | newest first, `type` is all, run, walk, hike, cycle, swim, strength, training, other; `next_before` is the cursor |
+| `GET /api/activities?type=&before=&limit=` | newest first, `type` is all, a kind (run, walk, hike, cycle, swim, strength, training, other) or an activity type key from `/api/activity-types`; every item carries `type_key`, `type_label`, `type_group` and `type_from` (you, rule, watch, name or unknown); `next_before` is the cursor |
 | `GET /api/activities/{id}` | detail with laps, HR zones and a thinned columnar series; `id` is the file sha256 |
 | `GET /api/activities/{id}/track` | GPS points (at most 1500) with bounds |
 | `GET /api/records` | personal records per sport group (fastest 400 m to marathon, longest, most ascent, longest time, most steps in a day and a Mon-Sun week), each with the activity it came from and the previous best; best efforts are cached per file in `activity_efforts` and computed on first request. `GET /api/activities/{id}` lists the record kinds that activity holds in `records` |
 | `GET /api/activities/{id}/strength`, `PATCH` | sets grouped by exercise; PATCH `{sets:[{idx, reps?, weight_kg?, exercise?, reset?}]}` stores edits in `strength_set_overrides`, keyed by the activity, so they survive `reparse` and new files of the same activity |
+| `GET /api/activity-types` | the catalogue (groups, types with aliases and their kind) and `used`, the type keys the user has activities of, most used first |
+| `PATCH /api/activities/{id}/type` | `{type: key \| null, same_watch_activity?: bool}`: the owner's own type for one activity (`activity_type_choices`), or with `same_watch_activity` a rule for everything recorded with the same sport, sub sport and watch name (`activity_type_rules`); `null` goes back to the watch's type (and removes the rule when the flag is set). Order: own choice, rule, the watch's own name, the sport code. Survives `reparse` |
 | `GET /api/sleep/{date}`, `GET /api/sleep?nights=7\|14\|30` | a night with stages, vitals, overnight figures and `overlays` (heart rate, energy, stress, breathing, SpO2 and HRV as 5 minute means over the night); a list of nights |
 | `GET /api/trends?range=7d\|4w\|3m\|1y` | HRV with baseline, resting HR, breathing, SpO2, sleep score and duration |
 | `GET /api/metrics/{metric}?range=7d\|4w\|12w\|6m\|1y&end=YYYY-MM-DD` | a metric detail page's period (`heart_rate`, `stress`, `energy`, `steps`, `intensity_minutes`, `training_load`, `vo2_max`, `respiration`, `spo2`): rolling windows of 7, 28, 84, 182 and 364 days ending on `end`; `series` of `points` per bucket (`day` over 7d and 4w, `week`, 7 days, over 12w, 6m and 1y; intensity minutes use calendar weeks: `7d` is the Monday to Sunday week holding `end`, weekly buckets start on Mondays), summary `stats`, `goal` and training-load `target_low`/`target_high`, `has_prev`/`has_next`. Unknown metric 404, bad `range` or `end` 400; `end` defaults to and is capped at today; a bucket without data is `null` |
@@ -676,7 +678,8 @@ originals/<sha256>.fit    the user's original files, byte for byte (.fit by cont
                           imported Garmin Connect record, no extension for anything else)
 nimrag/manifest.json      format "nimrag-export", version 1, counts
 nimrag/files.json         every original with its exact ledger details (source, data_type, ...)
-nimrag/settings.json, workouts.json, body_measurements.json, strength_set_edits.json
+nimrag/settings.json, workouts.json, body_measurements.json, strength_set_edits.json,
+activity_type_choices.json, activity_type_rules.json
                           the person's own entries, exact (Unix seconds)
 ```
 

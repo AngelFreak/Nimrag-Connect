@@ -311,7 +311,18 @@ pub async fn latest(pool: &SqlitePool, uid: i64) -> Res<Option<(i64, f64)>> {
 }
 
 /// `(sha256, sport name, start, end timestamp, timer seconds)` of an activity.
-type ActivityRow = (String, Option<String>, i64, Option<i64>, Option<f64>);
+type ActivityRow = (
+    String,
+    Option<String>,
+    i64,
+    Option<i64>,
+    Option<f64>,
+    String,
+    Option<i64>,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+);
 
 async fn battery(
     user: DataUser,
@@ -343,7 +354,8 @@ async fn battery(
     // The activities that touch the range. The end is the file's own timestamp; the timer time
     // is the fallback when that is missing or not after the start.
     let rows: Vec<ActivityRow> = sqlx::query_as(
-        "SELECT sha256, sport_name, start_ts, ts, total_timer_s FROM activities_current
+        "SELECT sha256, sport_name, start_ts, ts, total_timer_s, COALESCE(activity_key, sha256),
+                sport, sub_sport, sub_sport_name, watch_name FROM activities_current
          WHERE user_id = ? AND start_ts IS NOT NULL AND start_ts < ? ORDER BY start_ts",
     )
     .bind(ctx.uid)
@@ -352,7 +364,8 @@ async fn battery(
     .await?;
     let mut spans = Vec::new();
     let mut activities = Vec::new();
-    for (id, sport, start, ts, timer) in rows {
+    let types = ctx.types().await?;
+    for (id, sport_name, start, ts, timer, ident, sport, sub, sub_name, watch_name) in rows {
         let end = ts
             .filter(|t| *t > start)
             .or_else(|| timer.map(|t| start + t.round() as i64))
@@ -364,7 +377,22 @@ async fn battery(
         spans.push(Span { start, end });
         activities.push(BatteryActivity {
             id,
-            kind: sport.unwrap_or_else(|| "activity".into()),
+            // The type key the owner sees; a sport nobody names keeps the watch's own word.
+            kind: {
+                let e = types.resolve(&crate::web_api::activity_types::Code {
+                    ident: &ident,
+                    sport,
+                    sport_name: sport_name.as_deref(),
+                    sub,
+                    sub_name: sub_name.as_deref(),
+                    watch_name: watch_name.as_deref(),
+                });
+                match (e.from, sport_name) {
+                    (crate::web_api::activity_types::TypeFrom::Unknown, Some(n)) => n,
+                    (crate::web_api::activity_types::TypeFrom::Unknown, None) => "activity".into(),
+                    _ => e.key.to_owned(),
+                }
+            },
             start: ctx.ts(start),
             end: ctx.ts(end),
         });

@@ -314,6 +314,12 @@ fn make_activity(
         Kind::Walk => (11, "walking", 0, "generic"),
         Kind::Strength => (10, "training", 20, "strength_training"),
     };
+    // The name the watch shows for it, as the owner's watch writes it.
+    let watch_name = match kind {
+        Kind::Run => "Run",
+        Kind::Walk => "Walk",
+        Kind::Strength => "Strength",
+    };
     let mut hr: Vec<f64> = Vec::new();
     let mut idx = 0i64;
     let (mut dist_total, mut ascent, mut max_hr) = (0.0_f64, 0.0_f64, 0.0_f64);
@@ -511,9 +517,9 @@ fn make_activity(
     );
     buf.add(
         "activities",
-        "sha256, activity_key, serial, time_created, ts, start_ts, local_offset_s, total_timer_s, num_sessions, sport, sport_name, sub_sport, sub_sport_name",
+        "sha256, activity_key, serial, time_created, ts, start_ts, local_offset_s, total_timer_s, num_sessions, sport, sport_name, sub_sport, sub_sport_name, watch_name",
         vec![t(sha), V::T(Some(format!("sample:{n}"))), V::I(None), i(start), i(end), i(start), i(0), r(duration), i(1), i(sport),
-             t(sport_name), i(sub), t(sub_name)],
+             t(sport_name), i(sub), t(sub_name), t(watch_name)],
     );
     buf.add(
         "activity_sessions",
