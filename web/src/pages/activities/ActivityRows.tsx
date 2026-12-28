@@ -28,7 +28,10 @@ export function ActivitySearch({ value, onChange }: { value: string; onChange: (
   );
 }
 
-/** The sport filter as one icon button per type (same values and URL as the chips of the phone layout). */
+/**
+ * The sport filter as one icon button per type (same values and URL as the chips of the phone layout).
+ * Types that share their group's icon (padel, badminton) say their name too.
+ */
 export function TypeFilter({ value, options, onChange }: { value: TypeKey; options: readonly TypeChip[]; onChange: (v: TypeKey) => void }) {
   const ref = useGroupArrows<HTMLDivElement>();
   return (
@@ -36,6 +39,7 @@ export function TypeFilter({ value, options, onChange }: { value: TypeKey; optio
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} aria-label={o.label} title={o.label} onClick={() => onChange(o.value)}>
           {sportIcon(o.value, 20, o.group)}
+          {o.group ? <span className="acts-types__name">{o.label}</span> : null}
         </button>
       ))}
     </div>

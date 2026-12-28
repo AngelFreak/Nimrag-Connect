@@ -211,24 +211,23 @@ pub(super) async fn load_efforts(
     acts: &[Act],
 ) -> Res<HashMap<String, BTreeMap<&'static str, f64>>> {
     let pool: &SqlitePool = &ctx.pool;
-    let done: HashSet<String> = sqlx::query_scalar(
-        "SELECT d.sha256 FROM activity_efforts_done d
-         JOIN activities_current a ON a.sha256 = d.sha256 WHERE a.user_id = ?",
-    )
-    .bind(ctx.uid)
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
-    let rows: Vec<(String, String, f64)> = sqlx::query_as(
-        "SELECT e.sha256, e.effort, e.seconds FROM activity_efforts e
-         JOIN activities_current a ON a.sha256 = e.sha256 WHERE a.user_id = ?",
-    )
-    .bind(ctx.uid)
-    .fetch_all(pool)
-    .await?;
+    // `acts` holds the user's current activities already, so the two cache tables are read as they
+    // are: joining `activities_current` once per cached effort made this page several times slower.
+    let mine: HashSet<&str> = acts.iter().map(|a| a.id.as_str()).collect();
+    let done: HashSet<String> = sqlx::query_scalar("SELECT sha256 FROM activity_efforts_done")
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect();
+    let rows: Vec<(String, String, f64)> =
+        sqlx::query_as("SELECT sha256, effort, seconds FROM activity_efforts")
+            .fetch_all(pool)
+            .await?;
     let mut out: HashMap<String, BTreeMap<&'static str, f64>> = HashMap::new();
     for (sha, effort, secs) in rows {
+        if !mine.contains(sha.as_str()) {
+            continue;
+        }
         if let Some(key) = RUN_EFFORTS
             .iter()
             .chain(CYCLE_EFFORTS)

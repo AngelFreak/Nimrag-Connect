@@ -321,6 +321,7 @@
 }
 .acts-types {
   display: inline-flex;
+  flex-wrap: wrap;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
   overflow: hidden;
@@ -340,6 +341,16 @@
 }
 .acts-types button:first-child {
   border-left: 0;
+}
+/* Types that share an icon say their name; many of them wrap instead of pushing the sort menu out. */
+.acts-types button:has(.acts-types__name) {
+  width: auto;
+  padding: 0 12px;
+  gap: 6px;
+  white-space: nowrap;
+}
+.acts-types__name {
+  font-size: 13px;
 }
 .acts-types button:hover {
   background: var(--hover);

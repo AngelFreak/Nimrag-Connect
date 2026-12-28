@@ -48,3 +48,7 @@ UPDATE activities SET watch_name = (
 -- computes it again.
 DELETE FROM activity_efforts;
 DELETE FROM activity_efforts_done;
+
+-- `activities_current` looks up, for every activity, the other files of the same activity by this
+-- expression. Without the index each lookup reads the whole table.
+CREATE INDEX activities_ident ON activities (COALESCE(activity_key, sha256));
