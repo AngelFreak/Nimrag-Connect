@@ -1118,3 +1118,6 @@
 .adt-head__controls {
   margin-top: 8px;
 }
+.typed__undo {
+  display: flex;
+}

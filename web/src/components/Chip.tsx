@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useGroupArrows, type Option } from './SegmentedControl';
 
@@ -25,6 +26,11 @@ interface FilterChipsProps<V extends string> {
 /** Single-choice filter pills (Activities: All, Run, Strength, Walk). */
 export function FilterChips<V extends string>({ label, options, value, onChange }: FilterChipsProps<V>) {
   const ref = useGroupArrows<HTMLDivElement>();
+  // The chosen chip may sit past the right edge of a long row (a type from the address): bring it into view.
+  useEffect(() => {
+    const chip = ref.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (typeof chip?.scrollIntoView === 'function') chip.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [ref, value]);
   return (
     <div ref={ref} role="group" aria-label={label} className="filter-chips" data-scroll="x">
       {options.map((o) => (

@@ -291,8 +291,9 @@ export const GymIcon = (p: IconProps) => (
 );
 export const RacketIcon = (p: IconProps) => (
   <Svg {...p}>
-    <ellipse cx="9.5" cy="9.5" rx="5.2" ry="6.4" transform="rotate(-40 9.5 9.5)" />
-    <path d="M13.4 13.9L19.5 20M6.8 6.2l5 5.2" />
+    <ellipse cx="9" cy="9" rx="5" ry="6.8" transform="rotate(-45 9 9)" />
+    <path d="M12.6 12.6L19.5 19.5M5.4 7.2l5.4 5.4M7.2 5.4l5.4 5.4" />
+    <circle cx="18.2" cy="5.8" r="1.6" />
   </Svg>
 );
 export const TeamIcon = (p: IconProps) => (

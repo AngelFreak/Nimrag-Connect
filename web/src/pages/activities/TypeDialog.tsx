@@ -163,11 +163,6 @@ export function TypeDialog({ activity, onClose }: { activity: TypeTarget; onClos
       }}
       footer={
         <>
-          {chosen ? (
-            <Button size="lg" disabled={pending} onClick={() => set.mutate({ type: null, same_watch_activity: activity.type_from === 'rule' }, { onSuccess: done })}>
-              Use the watch&rsquo;s type
-            </Button>
-          ) : null}
           <Button size="lg" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
@@ -189,13 +184,20 @@ export function TypeDialog({ activity, onClose }: { activity: TypeTarget; onClos
           Could not load the types. {errorText(types.error)}
         </p>
       ) : null}
-      {types.data ? <Picker data={types.data} selected={selected} onPick={setSelected} /> : null}
+      {chosen ? (
+        <div className="typed__undo">
+          <Button disabled={pending} onClick={() => set.mutate({ type: null, same_watch_activity: activity.type_from === 'rule' }, { onSuccess: done })}>
+            Use the watch&rsquo;s type
+          </Button>
+        </div>
+      ) : null}
       {canRule ? (
         <label className="typed__rule">
           <input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} />
           <span>Use this for all activities recorded as &ldquo;{activity.type_watch_name}&rdquo; on the watch</span>
         </label>
       ) : null}
+      {types.data ? <Picker data={types.data} selected={selected} onPick={setSelected} /> : null}
       {set.isError ? (
         <p className="status-msg status-msg--error" role="alert">
           Could not change the type. {errorText(set.error)}
