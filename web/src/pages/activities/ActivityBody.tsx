@@ -5,10 +5,11 @@ import type { AxisUnit } from '../../lib/ticks';
 import { RecordBadge } from '../records/RecordBadge';
 import { fmtClock } from '../../lib/format';
 import { ReadoutAside, type ReadoutField } from './ChartReadout';
-import { DISTANCE_KINDS, fmtDistance, fmtMinutes } from './format';
+import { DISTANCE_KINDS, fmtDistance, fmtMinutes, hasStrengthPage } from './format';
 import { RouteExplorer } from './RouteExplorer';
 import { SportDisc } from './SportDisc';
 import { StatGroups } from './DetailParts';
+import { TypeControl } from './TypeDialog';
 import { TrainingEffect, hasTrainingEffect } from './TrainingEffect';
 import { elevationSummary, hrSummary, minutesAxis, paceMinutes, paceSummary, speedKmh, speedSummary, spread, timeLabels } from './series';
 import { isPaced, shownHeadline, statGroupsFor } from './summary';
@@ -30,7 +31,7 @@ function Hero({ a }: { a: ActivityDetail }) {
   return (
     <section className="card acts-hero" aria-label="Summary">
       {/* The page header above already says the name and the time; this card is the icon and the figures. */}
-      <SportDisc kind={a.kind} size={44} tone="soft" />
+      <SportDisc kind={a.kind} group={a.type_group} size={44} tone="soft" />
       {cells.length ? (
         <dl className="acts-hero__stats" data-count={cells.length}>
           {cells.map((c) => (
@@ -117,8 +118,9 @@ export function ActivityBody({ a }: { a: ActivityDetail }) {
     <div className="page" data-activity-id={a.id}>
       <RecordBadge kinds={a.records} />
       <Hero a={a} />
+      <TypeControl a={a} />
 
-      {a.has_strength || a.kind === 'strength' ? (
+      {a.has_strength || hasStrengthPage(a) ? (
         <Card as="div" padding="default">
           <LinkButton to={`/activities/${a.id}/strength`} variant="primary" size="lg">
             View strength sets

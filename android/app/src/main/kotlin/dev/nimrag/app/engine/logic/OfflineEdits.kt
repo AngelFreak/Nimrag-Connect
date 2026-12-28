@@ -225,6 +225,7 @@ object DroppedEdits {
             segments == listOf("api", "body") -> "a new weight or body entry"
             segments.size == 3 && segments[1] == "body" && m == "DELETE" -> "deleting a weight or body entry"
             segments.size == 4 && segments[1] == "activities" && segments[3] == "strength" -> "a change to a strength session"
+            segments.size == 4 && segments[1] == "activities" && segments[3] == "type" -> "a change to an activity's type"
             segments == listOf("api", "workouts") -> "a new workout"
             segments.size == 3 && segments[1] == "workouts" && m == "DELETE" -> "deleting a workout"
             segments.size == 3 && segments[1] == "workouts" -> "a change to a workout"

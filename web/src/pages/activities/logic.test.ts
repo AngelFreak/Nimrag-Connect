@@ -21,11 +21,13 @@ import {
 import { distanceAxis, distanceLabels, minutesAxis, paceMinutes, spread, timeLabels, timedToMinutes, timeTicks } from './series';
 import { buildPatch, compareExercises, deltaText, differsFromWatch, draftsOf, loadText, parseReps, parseWeight, repsText, validateAll } from './strengthModel';
 import { zoneEntries } from './ActivityBody';
+import { typeFields } from './typeFields.testutil';
 
 function item(over: Partial<ActivityListItem> = {}): ActivityListItem {
   return {
     id: 'a'.repeat(64),
     kind: 'run',
+    ...typeFields(over.kind ?? 'run'),
     sport_name: 'running',
     sub_sport_name: 'generic',
     start: '2026-11-16T17:40:00+00:00',

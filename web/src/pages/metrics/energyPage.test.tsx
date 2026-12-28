@@ -59,7 +59,7 @@ function day(over: Partial<DayResponse> = {}): DayResponse {
     spo2: { average: null, lowest: null, latest: null, latest_at: null, avg_asleep: null, hourly: [] },
     sleep: { date: TODAY, start: addDays(TODAY, -1) + 'T22:30:00+00:00', end: at(6), duration_s: 27000, score: 82, deep_s: null, light_s: null, rem_s: null, awake_s: null },
     activities: [
-      { id: 'run1', kind: 'run', sport_name: 'running', sub_sport_name: null, start: at(7, 30), date: TODAY, duration_s: 5400, distance_m: 8000, avg_pace_s_per_km: 330, avg_hr_bpm: 150, max_hr_bpm: 170, calories_kcal: 500, ascent_m: 30, sets: null, volume_kg: null, exercises: null },
+      { id: 'run1', kind: 'run', type_key: 'run', type_label: 'Run', type_group: 'running', type_from: 'watch', sport_name: 'running', sub_sport_name: null, start: at(7, 30), date: TODAY, duration_s: 5400, distance_m: 8000, avg_pace_s_per_km: 330, avg_hr_bpm: 150, max_hr_bpm: 170, calories_kcal: 500, ascent_m: 30, sets: null, volume_kg: null, exercises: null },
     ],
     ...over,
   };

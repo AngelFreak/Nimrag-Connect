@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { withShownCadence } from './cadence';
-import type { ActivityDetail, ActivityList, StrengthPatch, StrengthResponse, TrackResponse } from '../../api/generated';
+import type { ActivityDetail, ActivityList, ActivityTypePatch, ActivityTypeResponse, ActivityTypesResponse, StrengthPatch, StrengthResponse, TrackResponse } from '../../api/generated';
 
 export const PAGE_SIZE = 30;
 
@@ -62,5 +62,26 @@ export function useSaveStrength(id: string) {
       void client.invalidateQueries({ queryKey: ['activities', 'list'] });
       void client.invalidateQueries({ queryKey: ['activities', 'detail', id] });
     },
+  });
+}
+
+/** The catalogue of activity types, the groups they sit in, and the type keys the user has used. */
+export function useActivityTypes() {
+  return useQuery({
+    queryKey: ['activity-types'],
+    queryFn: ({ signal }) => api.get<ActivityTypesResponse>('/api/activity-types', { signal }),
+    staleTime: 60_000,
+  });
+}
+
+/**
+ * PATCH an activity's type (`type: null` goes back to the watch's). The change reaches records,
+ * predictions, counts and every list, so everything that shows activities is refetched.
+ */
+export function useSetType(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: ActivityTypePatch) => api.patch<ActivityTypeResponse>(`/api/activities/${id}/type`, patch),
+    onSuccess: () => void client.invalidateQueries(),
   });
 }

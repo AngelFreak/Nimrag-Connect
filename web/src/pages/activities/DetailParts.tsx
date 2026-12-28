@@ -17,8 +17,8 @@ const KIND_NOUNS: Record<string, string> = {
   cycle: 'Cycling',
   swim: 'Swimming',
 };
-export function kindNoun(a: { kind: string; sport_name: string | null }): string {
-  return KIND_NOUNS[a.kind] ?? activityTitle(a);
+export function kindNoun(a: { kind: string; sport_name: string | null; type_key?: string; type_label?: string; type_from?: string }): string {
+  return KIND_NOUNS[a.type_key ?? a.kind] ?? activityTitle(a);
 }
 
 /** Main column and side column (745 : 350 with a 24 px gap, shrinking together on a narrower window). */
@@ -49,17 +49,21 @@ interface DetailHeaderProps {
   noun: string;
   when: string;
   kind: string;
+  /** The type group of the activity (picks the icon of a type that has no sport kind of its own). */
+  group?: string;
   title: string;
   meta?: string | null;
   sample: boolean;
   headline: readonly Headline[];
   /** Under the title: the personal-record badge. */
   badge?: ReactNode;
+  /** Under the badge: the "Change type" button. */
+  controls?: ReactNode;
   /** An earlier session to step to (only where the API names one). */
   prev?: { to: string; label: string } | null;
 }
 
-export function DetailHeader({ backTo, section, noun, when, kind, title, meta, sample, headline, badge, prev }: DetailHeaderProps) {
+export function DetailHeader({ backTo, section, noun, when, kind, group, title, meta, sample, headline, badge, controls, prev }: DetailHeaderProps) {
   const cells = headline.filter((h): h is Headline & { value: string } => h.value !== null && h.value !== '');
   return (
     <header className="adt-head">
@@ -78,7 +82,7 @@ export function DetailHeader({ backTo, section, noun, when, kind, title, meta, s
         ) : null}
       </div>
       <div className="adt-head__titlerow">
-        <SportDisc kind={kind} size={56} tone="soft" />
+        <SportDisc kind={kind} group={group} size={56} tone="soft" />
         <div className="adt-head__titles">
           <div className="adt-head__line">
             <h1 className="adt-head__title">{title}</h1>
@@ -86,6 +90,7 @@ export function DetailHeader({ backTo, section, noun, when, kind, title, meta, s
           </div>
           {meta ? <p className="adt-head__meta">{meta}</p> : null}
           {badge ? <div className="adt-head__badge">{badge}</div> : null}
+          {controls ? <div className="adt-head__controls">{controls}</div> : null}
         </div>
       </div>
       {cells.length ? (

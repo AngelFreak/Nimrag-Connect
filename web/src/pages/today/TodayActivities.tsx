@@ -56,7 +56,7 @@ function ActivityCard({ item }: { item: TodayActivity }) {
     <li>
       <Link to={activityHref(a)} className="tact__link">
         <Card as="div" padding="sm" row className="tact__card">
-          <SportDisc kind={a.kind} size={44} />
+          <SportDisc kind={a.kind} group={a.type_group} size={44} />
           <span className="tact__text">
             <span className="tact__title">{activityTitle(a)}</span>
             {main ? <span className="tact__main">{main}</span> : null}

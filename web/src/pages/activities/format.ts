@@ -28,10 +28,42 @@ export const TYPE_OPTIONS = [
   { value: 'training', label: 'Training' },
   { value: 'other', label: 'Other' },
 ] as const;
-export type TypeKey = (typeof TYPE_OPTIONS)[number]['value'];
+export type TypeKey = string;
 
-export function parseType(raw: string | null): TypeKey {
-  return TYPE_OPTIONS.find((t) => t.value === raw)?.value ?? 'all';
+const KIND_VALUES = new Set<string>(TYPE_OPTIONS.map((t) => t.value));
+
+/** The `?type=` value: a kind chip or one of the catalogue's type keys (`known`); anything else is "all". */
+export function parseType(raw: string | null, known: readonly string[] = []): TypeKey {
+  if (raw && (KIND_VALUES.has(raw) || known.includes(raw))) return raw;
+  return 'all';
+}
+
+/**
+ * The chips of the list: the kind chips, then one chip per type of kind "other" the user has
+ * activities of (the catalogue's `used` list, most used first, as a type key and label). A chosen type that is
+ * not in either list still gets a chip, so the filter in the address is always visible.
+ */
+export interface TypeChip {
+  value: string;
+  label: string;
+  /** The type group, which picks the chip's icon when the type has no sport kind of its own. */
+  group?: string;
+}
+
+export function typeChips(used: readonly { key: string; label: string; group: string; kind: string }[], current: string): TypeChip[] {
+  const chips: TypeChip[] = TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
+  const seen = new Set(chips.map((c) => c.value));
+  // A type of a main kind (trail running, mountain biking) is under that kind's chip already.
+  const extra = used.filter((u) => u.kind === 'other' && !seen.has(u.key) && u.key !== 'health_snapshot');
+  for (const u of extra) {
+    seen.add(u.key);
+    chips.push({ value: u.key, label: u.label, group: u.group });
+  }
+  if (current !== 'all' && !seen.has(current)) chips.push({ value: current, label: titleCase(current) });
+  // "Other" stays last.
+  const other = chips.findIndex((c) => c.value === 'other');
+  if (other >= 0 && other < chips.length - 1) chips.push(...chips.splice(other, 1));
+  return chips;
 }
 
 /** Kinds that normally have a distance. */
@@ -42,8 +74,34 @@ function titleCase(s: string): string {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 }
 
-/** "Run", "Strength"; for training/other the watch's own sport name when it has one. */
-export function activityTitle(a: { kind: string; sport_name: string | null }): string {
+/** The types the app has always called by a short name ("Run", not "Running"). */
+const SHORT_NAMES: Record<string, string> = {
+  running: 'Run',
+  walking: 'Walk',
+  hiking: 'Hike',
+  cycling: 'Cycle',
+  swimming: 'Swim',
+  strength: 'Strength',
+};
+
+/** The type fields every activity item carries (absent on records' own activity refs). */
+export interface Titled {
+  kind: string;
+  sport_name: string | null;
+  type_key?: string;
+  type_label?: string;
+  type_from?: string;
+}
+
+/**
+ * "Run", "Strength", "Padel": the effective type's name. The main kinds keep their short names;
+ * a type the app does not know falls back to the watch's own sport name, as before.
+ */
+export function activityTitle(a: Titled): string {
+  const key = a.type_key;
+  if (key !== undefined && a.type_label && a.type_from !== 'unknown') {
+    return SHORT_NAMES[key] ?? a.type_label;
+  }
   if ((a.kind === 'other' || a.kind === 'training') && a.sport_name && a.sport_name !== 'generic') return titleCase(a.sport_name);
   return KIND_LABELS[a.kind] ?? titleCase(a.kind);
 }
@@ -297,10 +355,17 @@ export function sortChoiceId(sort: Sort): string {
 }
 
 /** Rows whose type name or sport name contains the text (case-insensitive); everything when it is empty. */
-export function searchActivities<T extends { kind: string; sport_name: string | null; sub_sport_name?: string | null }>(items: readonly T[], text: string): T[] {
+export function searchActivities<T extends Titled & { sub_sport_name?: string | null }>(items: readonly T[], text: string): T[] {
   const q = text.trim().toLowerCase();
   if (!q) return [...items];
   return items.filter((a) =>
-    [activityTitle(a), a.kind, a.sport_name, a.sub_sport_name ?? null].some((s) => s !== null && s.replace(/_/g, ' ').toLowerCase().includes(q)),
+    [activityTitle(a), a.kind, a.type_key ?? null, a.sport_name, a.sub_sport_name ?? null].some((s) => s !== null && s.replace(/_/g, ' ').toLowerCase().includes(q)),
   );
+}
+
+/** True when the activity has a strength session to open: a strength activity, unless the owner chose that type for something with no sets. */
+export function hasStrengthPage(a: { kind: string; sets?: number | null; type_from?: string }): boolean {
+  if (a.kind !== 'strength') return false;
+  const chosen = a.type_from === 'you' || a.type_from === 'rule';
+  return !chosen || (a.sets ?? 0) > 0;
 }

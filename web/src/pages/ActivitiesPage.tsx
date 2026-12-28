@@ -4,7 +4,7 @@ import { Button, EmptyState, FilterChips, LinkButton, ListRow, PageHeader, Sampl
 import { browserToday } from '../lib/dates';
 import { useIsDesktop, usePageTitle } from '../lib/hooks';
 import { ActivityRows, ActivitySearch, activityHref, TypeFilter } from './activities/ActivityRows';
-import { useActivityList } from './activities/api';
+import { useActivityList, useActivityTypes } from './activities/api';
 import {
   activityTitle,
   groupByPeriod,
@@ -14,7 +14,7 @@ import {
   sortActivities,
   SORT_CHOICES,
   sortChoiceId,
-  TYPE_OPTIONS,
+  typeChips,
   whenLabel,
   type Sort,
   type TypeKey,
@@ -30,8 +30,12 @@ export function ActivitiesPage({ strength = false }: { strength?: boolean }) {
   usePageTitle(strength ? 'Strength' : 'Activities');
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const type = strength ? 'strength' : parseType(params.get('type'));
   const desktop = useIsDesktop();
+  const catalogue = useActivityTypes();
+  const raw = params.get('type');
+  // Until the catalogue has loaded, a type key in the address is trusted; after that only a known one is.
+  const known = catalogue.data ? catalogue.data.types.map((t) => t.key) : raw ? [raw] : [];
+  const type = strength ? 'strength' : parseType(raw, known);
   const query = useActivityList(type);
   const [sort, setSort] = useState<Sort>({ key: 'date', dir: 'desc' });
 
@@ -40,6 +44,15 @@ export function ActivitiesPage({ strength = false }: { strength?: boolean }) {
   const groups = useMemo(() => groupByPeriod(items, browserToday()), [items]);
   const [search, setSearch] = useState('');
   const sorted = useMemo(() => searchActivities(sortActivities(items, sort), search), [items, sort, search]);
+
+  const chips = useMemo(() => {
+    const byKey = new Map((catalogue.data?.types ?? []).map((t) => [t.key, t]));
+    const used = (catalogue.data?.used ?? []).flatMap((k) => {
+      const t = byKey.get(k);
+      return t ? [{ key: t.key, label: t.label, group: t.group, kind: t.kind }] : [];
+    });
+    return typeChips(used, type);
+  }, [catalogue.data, type]);
 
   const onType = (v: TypeKey) => {
     // Strength has its own path; every other type is a filter of /activities.
@@ -127,7 +140,7 @@ export function ActivitiesPage({ strength = false }: { strength?: boolean }) {
         />
         <div className="acts-toolbar">
           <ActivitySearch value={search} onChange={setSearch} />
-          <TypeFilter value={type} onChange={onType} />
+          <TypeFilter value={type} options={chips} onChange={onType} />
           <label className="acts-sort">
             <span className="sr-only">Sort loaded activities</span>
             <select value={sortChoiceId(sort)} onChange={(e) => setSort((SORT_CHOICES.find((c) => c.id === e.target.value) ?? SORT_CHOICES[0]!).sort)}>
@@ -156,7 +169,7 @@ export function ActivitiesPage({ strength = false }: { strength?: boolean }) {
           </>
         }
       />
-      <FilterChips label="Filter by type" options={TYPE_OPTIONS} value={type} onChange={onType} />
+      <FilterChips label="Filter by type" options={chips} value={type} onChange={onType} />
       {body}
     </>
   );

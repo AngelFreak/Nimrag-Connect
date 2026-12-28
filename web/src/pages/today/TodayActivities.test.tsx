@@ -3,12 +3,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { ActivityListItem } from '../../api/generated/ActivityListItem';
 import type { TodayActivity } from '../../api/generated';
+import { typeFields } from '../activities/typeFields.testutil';
 import { TodayActivities } from './TodayActivities';
 import { makeToday } from './testData';
 
 const base: ActivityListItem = {
   id: 'a1',
   kind: 'run',
+  type_key: 'run', type_label: 'Run', type_group: 'running', type_from: 'watch',
   sport_name: 'running',
   sub_sport_name: null,
   start: '2026-11-19T08:00:00+00:00',
@@ -34,7 +36,7 @@ const RUN: TodayActivity = {
   ],
 };
 const STRENGTH: TodayActivity = {
-  activity: { ...base, id: 'a2', kind: 'strength', sport_name: 'training', sub_sport_name: 'strength_training', duration_s: 2700, distance_m: null, avg_pace_s_per_km: null, sets: 18, volume_kg: 3600, exercises: 6 },
+  activity: { ...base, ...typeFields('strength'), id: 'a2', kind: 'strength', sport_name: 'training', sub_sport_name: 'strength_training', duration_s: 2700, distance_m: null, avg_pace_s_per_km: null, sets: 18, volume_kg: 3600, exercises: 6 },
   outline: null,
 };
 

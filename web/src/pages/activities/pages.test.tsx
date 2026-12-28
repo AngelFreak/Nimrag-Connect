@@ -10,6 +10,7 @@ import type { StrengthSet } from '../../api/generated/StrengthSet';
 import { ActivitiesPage } from '../ActivitiesPage';
 import { ActivityDetailPage } from '../ActivityDetailPage';
 import { StrengthPage } from '../StrengthPage';
+import { typeFields } from './typeFields.testutil';
 
 // uPlot needs a canvas and MapLibre needs WebGL; neither exists in jsdom. The stubs keep the
 // accessible name and the text summary, which is what the pages promise.
@@ -32,6 +33,7 @@ function listItem(over: Partial<ActivityListItem> = {}): ActivityListItem {
   return {
     id: ID_RUN,
     kind: 'run',
+    ...typeFields(over.kind ?? 'run'),
     sport_name: 'running',
     sub_sport_name: 'generic',
     start: '2026-11-16T17:40:00+00:00',
@@ -53,6 +55,8 @@ function listItem(over: Partial<ActivityListItem> = {}): ActivityListItem {
 function detail(over: Partial<ActivityDetail> = {}): ActivityDetail {
   return {
     ...listItem(),
+    type_watch_name: null,
+    type_same_watch_ok: false,
     sample: true,
     end: null,
     elapsed_s: 2300,
@@ -128,6 +132,7 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost');
       calls.push({ url, init });
+      if (url.pathname === '/api/activity-types') return new Response(JSON.stringify({ groups: [], types: [], used: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
       const r = await handler(url, init);
       return new Response(JSON.stringify(r.body), { status: r.status ?? 200, headers: { 'content-type': 'application/json' } });
     }),

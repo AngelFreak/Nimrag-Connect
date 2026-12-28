@@ -7,6 +7,7 @@ import { activityDetail, fmtBytes, fmtDateTime, fmtPace, fmtSeconds, fmtTime, si
 const activity = (over: Partial<ActivityListItem>): ActivityListItem => ({
   id: 'x',
   kind: 'run',
+  type_key: 'run', type_label: 'Run', type_group: 'running', type_from: 'watch',
   sport_name: null,
   sub_sport_name: null,
   start: '2026-11-19T08:00:00+00:00',

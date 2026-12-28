@@ -2,12 +2,12 @@ import { Link } from 'react-router-dom';
 import type { ActivityListItem } from '../../api/generated/ActivityListItem';
 import { SearchIcon, ValueOrUnavailable, useGroupArrows } from '../../components';
 import { fmtMonthDay } from '../../lib/dates';
-import { activityTitle, listStats, TYPE_OPTIONS, weekdayClock, whenLabel, type TypeKey } from './format';
+import { activityTitle, hasStrengthPage, listStats, weekdayClock, whenLabel, type TypeChip, type TypeKey } from './format';
 import { SportDisc, sportIcon } from './SportDisc';
 import './activities.css';
 
-export function activityHref(a: Pick<ActivityListItem, 'id' | 'kind'>): string {
-  return a.kind === 'strength' ? `/activities/${a.id}/strength` : `/activities/${a.id}`;
+export function activityHref(a: Pick<ActivityListItem, 'id' | 'kind' | 'sets' | 'type_from'>): string {
+  return hasStrengthPage(a) ? `/activities/${a.id}/strength` : `/activities/${a.id}`;
 }
 
 /** The name field of the desktop toolbar: filters the loaded rows as you type. */
@@ -29,13 +29,13 @@ export function ActivitySearch({ value, onChange }: { value: string; onChange: (
 }
 
 /** The sport filter as one icon button per type (same values and URL as the chips of the phone layout). */
-export function TypeFilter({ value, onChange }: { value: TypeKey; onChange: (v: TypeKey) => void }) {
+export function TypeFilter({ value, options, onChange }: { value: TypeKey; options: readonly TypeChip[]; onChange: (v: TypeKey) => void }) {
   const ref = useGroupArrows<HTMLDivElement>();
   return (
     <div ref={ref} role="group" aria-label="Filter by type" className="acts-types">
-      {TYPE_OPTIONS.map((o) => (
+      {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} aria-label={o.label} title={o.label} onClick={() => onChange(o.value)}>
-          {sportIcon(o.value, 20)}
+          {sportIcon(o.value, 20, o.group)}
         </button>
       ))}
     </div>
@@ -62,7 +62,7 @@ export function ActivityRows({ rows, label }: { rows: readonly ActivityListItem[
     <ul className="act-rows" aria-label={label}>
       {rows.map((a) => (
         <li key={a.id} className="act-row">
-          <SportDisc kind={a.kind} />
+          <SportDisc kind={a.kind} group={a.type_group} />
           <DateCell a={a} />
           <div className="act-row__name">
             <Link to={activityHref(a)} className="act-row__link">

@@ -80,6 +80,8 @@ const result = (over: Partial<NimragImportResponse> = {}): NimragImportResponse 
   workouts: { added: 2, already_here: 0 },
   body_measurements: { added: 1, already_here: 1 },
   strength_set_edits: { applied: 1, older: 0 },
+  activity_type_choices: { applied: 0, older: 0 },
+  activity_type_rules: { applied: 0, older: 0 },
   errors: [],
   ...over,
 });

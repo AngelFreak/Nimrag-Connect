@@ -155,6 +155,10 @@ export function calendar(): CalendarResponse {
     activities: kinds.map((kind, i) => ({
       id: `${date}-${i}`,
       kind,
+      type_key: kind,
+      type_label: kind === 'run' ? 'Run' : 'Strength',
+      type_group: kind === 'run' ? 'running' : 'gym',
+      type_from: 'watch' as const,
       sport_name: null,
       sub_sport_name: null,
       start: `${date}T18:05:00+01:00`,

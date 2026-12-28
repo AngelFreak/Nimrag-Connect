@@ -280,3 +280,95 @@ export const HeartIcon = (p: IconProps) => (
     <path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z" />
   </Svg>
 );
+
+// Glyphs of the activity type groups (types that have no sport glyph of their own): own drawings in
+// the same 24 px grid and stroke as the sport glyphs above.
+export const GymIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 8.2a3 3 0 0 1 6 0" />
+    <circle cx="12" cy="14.5" r="5.5" />
+  </Svg>
+);
+export const RacketIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <ellipse cx="9.5" cy="9.5" rx="5.2" ry="6.4" transform="rotate(-40 9.5 9.5)" />
+    <path d="M13.4 13.9L19.5 20M6.8 6.2l5 5.2" />
+  </Svg>
+);
+export const TeamIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.6l3.6 2.6-1.4 4.2H9.8L8.4 10.2zM12 3.5v4.1M15.6 10.2l3.9-1.3M14.2 14.4l2.4 3.4M9.8 14.4l-2.4 3.4M8.4 10.2L4.5 8.9" />
+  </Svg>
+);
+export const WaterIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3v10M12 4l6 8H12M12 6.5L7.2 12H12" />
+    <path d="M3 17c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1M3 21c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1" />
+  </Svg>
+);
+export const DivingIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a4 4 0 0 1-4 4h-1.5L13 14h-2l-1.5 2H8a4 4 0 0 1-4-4z" />
+    <path d="M17 3.5h.01M19.5 5h.01" />
+  </Svg>
+);
+export const WinterIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5" />
+  </Svg>
+);
+export const CombatIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7 10.5V7.5A3.5 3.5 0 0 1 10.5 4h2A3.5 3.5 0 0 1 16 7.5V10.5" />
+    <path d="M7 10.5h10a2 2 0 0 1 2 2V16a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4z" />
+    <path d="M7 15h12" />
+  </Svg>
+);
+export const ClimbingIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="5" y="3" width="14" height="18" rx="2" />
+    <circle cx="9.5" cy="8" r="1" />
+    <circle cx="14.5" cy="12" r="1" />
+    <circle cx="10" cy="16.5" r="1" />
+  </Svg>
+);
+export const OutdoorIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7 21V4M7 4l10 3.5L7 11M4 21h10" />
+  </Svg>
+);
+export const MotorIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="2.4" />
+    <path d="M12 3.5v6.1M4.6 16.2l5.3-3.1M19.4 16.2l-5.3-3.1" />
+  </Svg>
+);
+export const AirIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3l7 9-7 9-7-9zM12 3v18M5 12h14" />
+  </Svg>
+);
+export const WheelchairIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="11" cy="4.5" r="1.8" />
+    <path d="M11 8v6h5l2.5 5M11 11h5M8.3 10.8A6 6 0 1 0 15.5 18.5" />
+  </Svg>
+);
+export const MindIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 20c-4-1.5-6.5-4.5-6.5-9 3 .3 5.3 1.6 6.5 4 1.2-2.4 3.5-3.7 6.5-4 0 4.5-2.5 7.5-6.5 9zM12 4c1.8 2 2.5 4.2 2.5 6.5M12 4c-1.8 2-2.5 4.2-2.5 6.5" />
+  </Svg>
+);
+export const GamesIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="3" />
+    <path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01" />
+  </Svg>
+);
+export const PencilIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z" />
+  </Svg>
+);

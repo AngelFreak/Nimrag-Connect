@@ -5,7 +5,8 @@ import { fmtClock } from '../../lib/format';
 import { zoneEntries } from './ActivityBody';
 import { ChartReadout, type ReadoutField } from './ChartReadout';
 import { ChartBlock, DetailHeader, DetailLayout, SideCard, SideFacts, StatGroups, kindNoun } from './DetailParts';
-import { activityTitle, DISTANCE_KINDS, fmtDistance, fmtMeters, fmtMinutes, longWhen } from './format';
+import { activityTitle, DISTANCE_KINDS, fmtDistance, fmtMeters, fmtMinutes, hasStrengthPage, longWhen } from './format';
+import { TypeControl } from './TypeDialog';
 import { zoneLimits, zoneOf } from './lapZones';
 import { RouteExplorer } from './RouteExplorer';
 import {
@@ -213,7 +214,7 @@ function ZonesPanel({ a }: { a: ActivityDetail }) {
 function SideColumn({ a }: { a: ActivityDetail }) {
   return (
     <>
-      {a.has_strength || a.kind === 'strength' ? (
+      {a.has_strength || hasStrengthPage(a) ? (
         <SideCard title="Strength">
           <LinkButton to={`/activities/${a.id}/strength`} variant="primary" size="lg">
             View strength sets
@@ -262,11 +263,13 @@ export function ActivityDetailDesktop({ a }: { a: ActivityDetail }) {
         noun={kindNoun(a)}
         when={longWhen(a)}
         kind={a.kind}
+        group={a.type_group}
         title={activityTitle(a)}
         meta={subSportText(a)}
         sample={a.sample}
         headline={shownHeadline(a)}
         badge={a.records.length > 0 ? <RecordBadge kinds={a.records} /> : null}
+        controls={<TypeControl a={a} />}
       />
       {showMap ? <RouteExplorer a={a} height={MAP_HEIGHT} variant="bare" /> : null}
       <Charts a={a} />

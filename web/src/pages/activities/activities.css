@@ -227,6 +227,48 @@
 .sport-disc[data-kind='other'] {
   --sport: #e23b3b;
 }
+.sport-disc[data-kind='gym'] {
+  --sport: #6d4fd6;
+}
+.sport-disc[data-kind='racket'] {
+  --sport: #5a8f1d;
+}
+.sport-disc[data-kind='team'] {
+  --sport: #d1741f;
+}
+.sport-disc[data-kind='water'] {
+  --sport: #1f6fb5;
+}
+.sport-disc[data-kind='diving'] {
+  --sport: #0e7490;
+}
+.sport-disc[data-kind='winter'] {
+  --sport: #3b82c4;
+}
+.sport-disc[data-kind='combat'] {
+  --sport: #b4232c;
+}
+.sport-disc[data-kind='climbing'] {
+  --sport: #8a5a2b;
+}
+.sport-disc[data-kind='outdoor'] {
+  --sport: #3f7d3a;
+}
+.sport-disc[data-kind='motor'] {
+  --sport: #4b5563;
+}
+.sport-disc[data-kind='air'] {
+  --sport: #0f8cc0;
+}
+.sport-disc[data-kind='wheelchair'] {
+  --sport: #1d6f8f;
+}
+.sport-disc[data-kind='mind'] {
+  --sport: #9a4fb0;
+}
+.sport-disc[data-kind='games'] {
+  --sport: #a1580e;
+}
 
 .acts-actions {
   display: flex;
@@ -985,4 +1027,94 @@
 .lap-hr__dot--below {
   box-sizing: border-box;
   border: 1.5px solid var(--text-2);
+}
+
+/* ---------------------------------------------------------------- Change type dialog */
+.typed {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.typed__lists {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.typed__group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.typed__head {
+  font: inherit;
+}
+.typed__head button {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.typed__head button[aria-expanded='true'] {
+  border-color: var(--line-strong);
+}
+.typed__count {
+  color: var(--text-2);
+  font-weight: 400;
+  font-size: var(--fs-sm);
+}
+.typed__flat {
+  display: flex;
+  flex-direction: column;
+}
+.typed__opt {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 0 12px;
+  cursor: pointer;
+}
+.typed__opt input,
+.typed__rule input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--accent, currentColor);
+}
+.typed__label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.typed__hint {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.typed__rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  line-height: 1.4;
+}
+.type-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.adt-head__controls {
+  margin-top: 8px;
 }

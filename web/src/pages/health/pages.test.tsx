@@ -156,6 +156,7 @@ const dayResponse = (over: Partial<DayResponse> = {}): DayResponse => ({
     {
       id: 'abc',
       kind: 'strength',
+      type_key: 'strength', type_label: 'Strength', type_group: 'gym', type_from: 'watch',
       sport_name: 'training',
       sub_sport_name: null,
       start: '2026-11-18T17:49:54+01:00',

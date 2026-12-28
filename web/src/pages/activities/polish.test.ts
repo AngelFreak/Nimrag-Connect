@@ -97,6 +97,7 @@ function act(over: Partial<ActivityDetail>): ActivityDetail {
   return {
     id: 'x',
     kind: 'run',
+    type_key: 'run', type_label: 'Run', type_group: 'running', type_from: 'watch',
     sport_name: null,
     sub_sport_name: null,
     start: '2026-11-16T17:40:00+00:00',
@@ -111,6 +112,8 @@ function act(over: Partial<ActivityDetail>): ActivityDetail {
     sets: null,
     volume_kg: null,
     exercises: null,
+    type_watch_name: null,
+    type_same_watch_ok: false,
     sample: false,
     end: null,
     elapsed_s: 2280,

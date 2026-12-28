@@ -303,6 +303,7 @@ class DroppedEditsTest {
         assertEquals("a new weight or body entry", DroppedEdits.what("POST", "/api/body"))
         assertEquals("deleting a weight or body entry", DroppedEdits.what("DELETE", "/api/body/12"))
         assertEquals("a change to a strength session", DroppedEdits.what("PATCH", "/api/activities/ab12@1700000000/strength"))
+        assertEquals("a change to an activity's type", DroppedEdits.what("PATCH", "/api/activities/ab12@1700000000/type"))
         assertEquals("a new workout", DroppedEdits.what("POST", "/api/workouts"))
         assertEquals("a change to a workout", DroppedEdits.what("PUT", "/api/workouts/7"))
         assertEquals("deleting a workout", DroppedEdits.what("DELETE", "/api/workouts/7"))
